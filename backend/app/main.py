@@ -1,13 +1,21 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 from supabase import Client
 
+from . import auth_demo
 from .config import Settings, settings
 from .db import get_client
+from .demo_store import DemoStore
+
+
+class LoginRequest(BaseModel):
+    user_id: str
+    password: str
 
 
 def create_app(
     override_settings: Settings | None = None,
-    override_client: Client | None = None,
+    override_client: Client | DemoStore | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Questboard")
     app.state.settings = override_settings or settings
@@ -16,6 +24,15 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/auth/login")
+    def login(payload: LoginRequest) -> dict:
+        result = auth_demo.login(
+            app.state.client, payload.user_id, payload.password
+        )
+        if result is None:
+            raise HTTPException(status_code=401, detail="invalid credentials")
+        return result
 
     return app
 
