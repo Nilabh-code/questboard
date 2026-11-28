@@ -82,12 +82,53 @@ def verify_demo_token(token: str | None, client) -> dict | None:
     users = client.table("users").select("*").eq("user_id", user_id).execute()["data"]
     user = users[0] if users else {}
 
+    memberships = (
+        client.table("memberships").select("*").eq("user_id", user_id).execute()["data"]
+    )
+    if not memberships:
+        # A fresh demo user has no team yet; allow authentication so they can
+        # create one. Team-scoped endpoints still fail require_team with 409.
+        return {
+            "user_id": user_id,
+            "email": user.get("email", ""),
+            "team_id": "",
+            "status": "pending",
+            "role_id": "",
+            "powers": [],
+            "category_ids": [],
+            "is_owner": False,
+        }
+    membership = next(
+        (m for m in memberships if m.get("status") == "active"),
+        next((m for m in memberships if m.get("status") == "pending"), memberships[0]),
+    )
+    role_id = membership.get("role_id") or ""
+    role: dict = {}
+    grants: list[dict] = []
+    if role_id:
+        roles = client.table("roles").select("*").eq("id", role_id).execute()["data"]
+        role = roles[0] if roles else {}
+        grants = (
+            client.table("role_categories")
+            .select("*")
+            .eq("role_id", role_id)
+            .execute()["data"]
+        )
+
+    powers = list(role.get("powers") or [])
+    is_owner = bool(role.get("is_owner"))
+    if is_owner and "admin" not in powers:
+        powers.append("admin")
+
     return {
         "user_id": user_id,
         "email": user.get("email", ""),
-        "team_id": user.get("team_id", ""),
-        "status": user.get("status", "pending"),
-        "role_id": user.get("role_id", ""),
-        "powers": user.get("powers", []),
-        "category_ids": user.get("category_ids", []),
+        "team_id": membership.get("team_id", ""),
+        "status": membership.get("status", "pending"),
+        "role_id": role_id,
+        "powers": powers,
+        "category_ids": [
+            g["category_id"] for g in grants if g.get("category_id")
+        ],
+        "is_owner": is_owner,
     }

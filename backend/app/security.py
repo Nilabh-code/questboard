@@ -81,6 +81,23 @@ def verify_bearer(token: str, client: Any, secret: str | None = None) -> AuthUse
     Invalid/expired tokens, unknown users and users without a membership return
     None. Guards turn that into 401 (dependency) or 403/409 as appropriate.
     """
+    if settings.demo_mode:
+        from .auth_demo import verify_demo_token
+
+        row = verify_demo_token(token, client)
+        if row is None:
+            return None
+        return AuthUser(
+            user_id=row["user_id"],
+            email=row.get("email", ""),
+            team_id=row.get("team_id", ""),
+            status=row.get("status", "pending"),
+            role_id=row.get("role_id", ""),
+            powers=list(row.get("powers") or []),
+            category_ids=list(row.get("category_ids") or []),
+            is_owner=bool(row.get("is_owner")),
+        )
+
     claims = decode_token(token, secret)
     if claims is None:
         return None

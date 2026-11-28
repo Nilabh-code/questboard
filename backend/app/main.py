@@ -6,6 +6,7 @@ from . import auth_demo
 from .config import Settings, settings
 from .db import get_client
 from .demo_store import DemoStore
+from .routers import include_routers
 
 
 class LoginRequest(BaseModel):
@@ -20,6 +21,7 @@ def create_app(
     app = FastAPI(title="Questboard")
     app.state.settings = override_settings or settings
     app.state.client = override_client or get_client()
+    include_routers(app)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
