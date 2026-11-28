@@ -1,0 +1,1 @@
+"""Questboard backend application."""
