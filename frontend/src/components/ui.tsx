@@ -1,4 +1,11 @@
-import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  CSSProperties,
+  HTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from 'react'
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -107,5 +114,60 @@ export function Pill({ tone = 'ink', className, children, ...props }: PillProps)
     >
       {children}
     </span>
+  )
+}
+
+/** Accept only CSS hex colours before using API data as an inline style. */
+export function safeHex(value: string | null | undefined, fallback = '#101415'): string {
+  return value && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value.trim())
+    ? value.trim()
+    : fallback
+}
+
+type RoleChipProps = {
+  name: string
+  colour?: string | null
+  className?: string
+}
+
+/** The role colour always comes from the role record, never from a preset. */
+export function RoleChip({ name, colour, className }: RoleChipProps) {
+  const hex = safeHex(colour)
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full border px-3 py-1 font-display text-xs',
+        className,
+      )}
+      style={{ color: hex, borderColor: hex, backgroundColor: `${hex}14` }}
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: hex }} />
+      {name}
+    </span>
+  )
+}
+
+const controlClass =
+  'w-full border border-ink bg-paper px-4 py-3 font-body text-sm placeholder:opacity-50 focus:border-vermilion focus:outline-none'
+
+export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={cn(controlClass, className)} {...props} />
+}
+
+export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={cn(controlClass, className)} {...props} />
+}
+
+export function Notice({ tone = 'ink', children }: { tone?: 'ink' | 'vermilion' | 'mint'; children: ReactNode }) {
+  return (
+    <p
+      className={cn(
+        'border-l-2 pl-4 text-sm leading-relaxed',
+        tone === 'vermilion' ? 'border-vermilion text-vermilion' : tone === 'mint' ? 'border-mint text-mint' : 'border-ink',
+      )}
+      role={tone === 'vermilion' ? 'alert' : undefined}
+    >
+      {children}
+    </p>
   )
 }

@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Admin from './pages/Admin'
 import AuthCallback from './pages/AuthCallback'
+import CreateTeam from './pages/CreateTeam'
 import Dashboard from './pages/Dashboard'
+import JoinTeam from './pages/JoinTeam'
+import Layout from './pages/Layout'
 import Login from './pages/Login'
 import { AuthProvider, useAuth } from './state/AuthContext'
+import { TeamProvider } from './state/TeamContext'
 import { getDemoToken, isDemoMode } from './lib/demo'
 import { ROUTES } from './lib/tokens'
 
@@ -16,17 +21,26 @@ function RequireSession({ children }: { children: ReactNode }) {
   return session ? <>{children}</> : <Navigate to={ROUTES.login} replace />
 }
 
+function withLayout(page: ReactNode) {
+  return <RequireSession><Layout>{page}</Layout></RequireSession>
+}
+
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes>
-          <Route path={ROUTES.login} element={<Login />} />
-          <Route path={ROUTES.callback} element={<AuthCallback />} />
-          <Route path={ROUTES.dashboard} element={<RequireSession><Dashboard /></RequireSession>} />
-          <Route path="*" element={<Navigate to={ROUTES.dashboard} replace />} />
-        </Routes>
-      </BrowserRouter>
+      <TeamProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Routes>
+            <Route path={ROUTES.login} element={<Login />} />
+            <Route path={ROUTES.callback} element={<AuthCallback />} />
+            <Route path={ROUTES.dashboard} element={withLayout(<Dashboard />)} />
+            <Route path={ROUTES.createTeam} element={withLayout(<CreateTeam />)} />
+            <Route path={ROUTES.joinTeam} element={withLayout(<JoinTeam />)} />
+            <Route path={ROUTES.admin} element={withLayout(<Admin />)} />
+            <Route path="*" element={<Navigate to={ROUTES.dashboard} replace />} />
+          </Routes>
+        </BrowserRouter>
+      </TeamProvider>
     </AuthProvider>
   )
 }

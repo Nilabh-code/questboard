@@ -4,6 +4,7 @@ import { Chrome } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Field } from '../components/ui'
 import { isDemoMode, setDemoToken } from '../lib/demo'
+import { setDemoUserId } from '../lib/session'
 import { ROUTES } from '../lib/tokens'
 import { useAuth } from '../state/AuthContext'
 
@@ -27,10 +28,11 @@ function DemoSignIn() {
       })
       if (!response.ok) throw new Error(`Sign in failed (${response.status})`)
 
-      const result = (await response.json()) as { access_token?: string }
+      const result = (await response.json()) as { access_token?: string; user_id?: string }
       if (!result.access_token) throw new Error('Sign in failed: no access token')
 
       setDemoToken(result.access_token)
+      if (result.user_id) setDemoUserId(result.user_id)
       navigate(ROUTES.dashboard)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Sign in failed')

@@ -1,4 +1,5 @@
 import { ArrowUpRight } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Card, Pill } from '../components/ui'
 import { ROUTES } from '../lib/tokens'
 
@@ -21,7 +22,7 @@ const options = [
 
 export default function Dashboard() {
   return (
-    <main className="qb-reveal min-h-screen bg-paper text-ink">
+    <main className="min-h-screen bg-paper text-ink">
       <div className="mx-auto max-w-6xl px-6 py-8 md:px-12 md:py-12">
         <header className="flex items-center justify-between gap-4 border-b border-ink pb-6">
           <span className="font-display text-xl font-semibold tracking-[-0.04em]">Questboard</span>
@@ -38,7 +39,7 @@ export default function Dashboard() {
 
           <div className="mt-14 grid gap-6 md:grid-cols-2">
             {options.map((option) => (
-              <a key={option.title} href={option.href} className="group block focus-visible:outline-offset-4">
+              <Link key={option.title} to={option.href} className="group block focus-visible:outline-offset-4">
                 <Card accent={option.accent} className="h-full p-7 md:p-9">
                   <div className="flex items-start justify-between gap-6">
                     <span className="text-sm opacity-60">{option.note}</span>
@@ -52,7 +53,7 @@ export default function Dashboard() {
                   </h2>
                   <p className="mt-4 max-w-sm text-base leading-relaxed opacity-70">{option.body}</p>
                 </Card>
-              </a>
+              </Link>
             ))}
           </div>
         </section>
