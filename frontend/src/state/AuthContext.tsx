@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { clearDemoToken, isDemoMode } from '../lib/demo'
 import { ROUTES } from '../lib/tokens'
 
 function callbackUrl(): string | undefined {
@@ -17,6 +18,7 @@ export function signInWithGoogle() {
 }
 
 export function signOut() {
+  if (isDemoMode()) clearDemoToken()
   return supabase.auth.signOut()
 }
 

@@ -1,10 +1,115 @@
+import { useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Chrome } from 'lucide-react'
-import { Button } from '../components/ui'
+import { useNavigate } from 'react-router-dom'
+import { Button, Field } from '../components/ui'
+import { isDemoMode, setDemoToken } from '../lib/demo'
+import { ROUTES } from '../lib/tokens'
 import { useAuth } from '../state/AuthContext'
+
+function DemoSignIn() {
+  const navigate = useNavigate()
+  const [userId, setUserId] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, password }),
+      })
+      if (!response.ok) throw new Error(`Sign in failed (${response.status})`)
+
+      const result = (await response.json()) as { access_token?: string }
+      if (!result.access_token) throw new Error('Sign in failed: no access token')
+
+      setDemoToken(result.access_token)
+      navigate(ROUTES.dashboard)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Sign in failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <h2 className="font-display text-2xl tracking-[-0.03em]">Welcome</h2>
+      <p className="mt-3 text-sm leading-relaxed opacity-60">Sign in with your demo credentials.</p>
+      <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+        <Field label="User ID" htmlFor="demo-user-id">
+          <input
+            id="demo-user-id"
+            required
+            autoComplete="username"
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+            className="w-full border border-ink bg-paper px-4 py-3 font-body text-sm"
+          />
+        </Field>
+        <Field label="Password" htmlFor="demo-password">
+          <input
+            id="demo-password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            className="w-full border border-ink bg-paper px-4 py-3 font-body text-sm"
+          />
+        </Field>
+        {error && (
+          <p role="alert" className="text-sm text-vermilion">
+            {error}
+          </p>
+        )}
+        <Button type="submit" disabled={busy} className="w-full">
+          {busy ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
+    </>
+  )
+}
 
 export default function Login() {
   const { signInWithGoogle } = useAuth()
 
+  if (isDemoMode()) {
+    return (
+      <LoginShell>
+        <DemoSignIn />
+      </LoginShell>
+    )
+  }
+
+  return (
+    <LoginShell>
+      <h2 className="font-display text-2xl tracking-[-0.03em]">Welcome</h2>
+      <p className="mt-3 text-sm leading-relaxed opacity-60">
+        Use your Google account to keep the board yours.
+      </p>
+      <Button
+        className="mt-8 w-full"
+        onClick={() => {
+          void signInWithGoogle()
+        }}
+      >
+        <Chrome aria-hidden="true" className="h-4 w-4" />
+        Continue with Google
+      </Button>
+      <p className="mt-4 text-xs opacity-50">No new password to remember.</p>
+    </LoginShell>
+  )
+}
+
+function LoginShell({ children }: { children: ReactNode }) {
   return (
     <main className="qb-reveal min-h-screen bg-paper text-ink">
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-6 py-8 md:px-12 md:py-12">
@@ -25,20 +130,7 @@ export default function Login() {
           </div>
 
           <div className="border-t border-ink pt-6 md:border-l md:border-t-0 md:pl-10 md:pt-2">
-            <h2 className="font-display text-2xl tracking-[-0.03em]">Welcome</h2>
-            <p className="mt-3 text-sm leading-relaxed opacity-60">
-              Use your Google account to keep the board yours.
-            </p>
-            <Button
-              className="mt-8 w-full"
-              onClick={() => {
-                void signInWithGoogle()
-              }}
-            >
-              <Chrome aria-hidden="true" className="h-4 w-4" />
-              Continue with Google
-            </Button>
-            <p className="mt-4 text-xs opacity-50">No new password to remember.</p>
+            {children}
           </div>
         </section>
 
