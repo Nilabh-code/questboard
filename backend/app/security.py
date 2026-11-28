@@ -120,6 +120,9 @@ def verify_bearer(token: str, client: Any, secret: str | None = None) -> AuthUse
     )
     role_id = membership.get("role_id") or ""
     role = _first_query(client, "roles", "id", role_id) if role_id else {}
+    if role and role.get("team_id") and role.get("team_id") != membership.get("team_id"):
+        role = {}
+        role_id = ""
 
     powers = list(role.get("powers") or [])
     is_owner = bool(role.get("is_owner"))

@@ -122,12 +122,34 @@ def approve_member(
     if not roles:
         raise HTTPException(status_code=404, detail="Role not found")
 
-    rows = (
+    existing = (
         client.table("memberships")
         .select()
         .eq("team_id", team_id)
         .eq("user_id", user_id)
+        .execute()["data"]
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    if existing[0].get("status") != "pending":
+        raise HTTPException(status_code=409, detail="Only pending memberships can be approved")
+    current_role_id = existing[0].get("role_id")
+    if current_role_id:
+        current_roles = (
+            client.table("roles")
+            .select()
+            .eq("id", current_role_id)
+            .eq("team_id", team_id)
+            .execute()["data"]
+        )
+        if current_roles and current_roles[0].get("is_owner"):
+            raise HTTPException(status_code=409, detail="Cannot reassign the team owner")
+
+    rows = (
+        client.table("memberships")
         .update({"status": "active", "role_id": role_id, "approved_by": actor.user_id})
+        .eq("team_id", team_id)
+        .eq("user_id", user_id)
         .execute()["data"]
     )
     if not rows:
@@ -144,10 +166,9 @@ def rotate_code(client, team_id: str, actor: AuthUser) -> str:
 
     (
         client.table("join_codes")
-        .select()
+        .update({"active": False})
         .eq("team_id", team_id)
         .eq("active", True)
-        .update({"active": False})
         .execute()
     )
     return issue_code(client, team_id)
