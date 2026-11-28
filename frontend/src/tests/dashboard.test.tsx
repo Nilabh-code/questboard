@@ -16,7 +16,11 @@ vi.mock('../lib/supabase', () => ({
 }))
 
 test('dashboard offers exactly create and join', () => {
-  render(<Dashboard />)
+  render(
+    <MemoryRouter>
+      <Dashboard />
+    </MemoryRouter>,
+  )
   expect(screen.getByText('Create a team')).toBeTruthy()
   expect(screen.getByText('Join with code')).toBeTruthy()
   expect(screen.queryByText(/drive/i)).toBeNull()
