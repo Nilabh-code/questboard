@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { RoleChip } from '../components/ui'
 import { ROUTES } from '../lib/tokens'
+import ThemeToggle from '../components/ThemeToggle'
 import { signOut } from '../state/AuthContext'
 import { useTeam } from '../state/TeamContext'
 
@@ -27,11 +28,14 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="qb-shell qb-reveal bg-paper text-ink">
       <aside className="qb-sidebar">
         <div>
-          <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="h-3 w-3 bg-vermilion" />
-            <NavLink to={ROUTES.dashboard} className="font-display text-xl font-semibold tracking-[-0.04em]">
-              Questboard
-            </NavLink>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span aria-hidden="true" className="h-3 w-3 bg-vermilion" />
+              <NavLink to={ROUTES.dashboard} className="font-display text-xl font-semibold tracking-[-0.04em]">
+                Questboard
+              </NavLink>
+            </div>
+            <ThemeToggle />
           </div>
           <p className="mt-3 text-sm opacity-60">Teams, made legible.</p>
         </div>

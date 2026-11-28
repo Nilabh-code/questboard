@@ -6,6 +6,7 @@ import { Button, Field } from '../components/ui'
 import { isDemoMode, setDemoToken } from '../lib/demo'
 import { setDemoUserId } from '../lib/session'
 import { ROUTES } from '../lib/tokens'
+import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../state/AuthContext'
 
 function DemoSignIn() {
@@ -117,12 +118,15 @@ function LoginShell({ children }: { children: ReactNode }) {
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-6 py-8 md:px-12 md:py-12">
         <header className="flex items-center justify-between gap-4 border-b border-ink pb-5">
           <span className="font-display text-xl font-semibold tracking-[-0.04em]">Questboard</span>
-          <span className="text-sm opacity-60">Teams, made legible.</span>
+          <div className="flex items-center gap-4">
+            <span className="text-sm opacity-70">Teams, made legible.</span>
+            <ThemeToggle />
+          </div>
         </header>
 
-        <section className="grid flex-1 items-center gap-14 py-16 md:grid-cols-[1.35fr_1fr]">
+        <section className="grid flex-1 items-center gap-10 py-10 md:grid-cols-[1.35fr_1fr] md:py-12">
           <div>
-            <h1 className="max-w-3xl font-display text-5xl leading-[0.96] tracking-[-0.055em] md:text-7xl">
+            <h1 className="max-w-3xl font-display text-[clamp(2.6rem,6.5vw,4.5rem)] leading-[0.98] tracking-[-0.055em]">
               A place for the work your team actually does.
             </h1>
             <p className="mt-8 max-w-lg text-base leading-relaxed opacity-70">

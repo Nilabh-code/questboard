@@ -11,7 +11,6 @@ import { AuthProvider, useAuth } from './state/AuthContext'
 import { TeamProvider } from './state/TeamContext'
 import { getDemoToken, isDemoMode } from './lib/demo'
 import { ROUTES } from './lib/tokens'
-import ThemeToggle from './components/ThemeToggle'
 
 function RequireSession({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
@@ -40,7 +39,6 @@ export default function App() {
             <Route path={ROUTES.admin} element={withLayout(<Admin />)} />
             <Route path="*" element={<Navigate to={ROUTES.dashboard} replace />} />
           </Routes>
-          <ThemeToggle />
         </BrowserRouter>
       </TeamProvider>
     </AuthProvider>
