@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { expect, test, vi } from 'vitest'
 import Dashboard from '../pages/Dashboard'
 import Login from '../pages/Login'
@@ -22,7 +23,11 @@ test('dashboard offers exactly create and join', () => {
 })
 
 test('google login button calls signInWithOAuth with google', () => {
-  render(<Login />)
+  render(
+    <MemoryRouter>
+      <Login />
+    </MemoryRouter>,
+  )
   fireEvent.click(screen.getByRole('button', { name: /continue with google/i }))
   expect(signInWithOAuthMock).toHaveBeenCalledWith(expect.objectContaining({ provider: 'google' }))
 })
