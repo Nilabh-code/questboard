@@ -77,6 +77,21 @@ def test_four_overdue_recipients_lose_sixty_each():
     ]
 
 
+def test_four_overdue_recipients_with_two_revisions_score_minus_forty_five_each():
+    # 25 base - 60 overdue - 10 for the second change request = -45 each.
+    assert _amounts(
+        ["d", "c", "b", "a"], submitted_at=OVERDUE, revision_count=2
+    ) == [-45, -45, -45, -45]
+    rows = _rows(["d", "c", "b", "a"], submitted_at=OVERDUE, revision_count=2)
+    assert sorted(
+        (row["reason"], row["amount"]) for row in rows if row["recipient_id"] == "a"
+    ) == [
+        ("gig_base", 25),
+        ("overdue_penalty", -60),
+        ("revision_penalty", -10),
+    ]
+
+
 def test_two_recipients_on_time_with_two_revisions_score_forty_five_each():
     assert _amounts(["b", "a"], revision_count=2) == [45, 45]
     rows = _rows(["b", "a"], revision_count=2)

@@ -110,16 +110,17 @@ def compute_approval_ledger(
         add(recipient, REASON_BASE, base_shares[recipient])
         if on_time:
             add(recipient, REASON_BONUS, bonus_shares[recipient])
-            if penalised_requests:
-                # Every change request after the first costs 10 per member.
-                add(
-                    recipient,
-                    REASON_REVISION,
-                    -REVISION_PENALTY * penalised_requests,
-                )
         else:
             # Overdue is a flat penalty per member; no bonus is earned.
             add(recipient, REASON_OVERDUE, -OVERDUE_PENALTY)
+        if penalised_requests:
+            # Every change request after the first costs 10 per member,
+            # whether the submission was on time or overdue.
+            add(
+                recipient,
+                REASON_REVISION,
+                -REVISION_PENALTY * penalised_requests,
+            )
 
     return rows
 
