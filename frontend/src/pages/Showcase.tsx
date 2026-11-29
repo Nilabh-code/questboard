@@ -115,7 +115,7 @@ export default function Showcase() {
           <Notice>Nothing is published yet. Approved gigs will appear here.</Notice>
         )}
         {entries.map((entry, index) => (
-          <Card key={entry.gig_id ?? `${entry.title}-${index}`} accent="mint" className="p-6 md:p-8">
+          <Card key={entry.id ?? entry.gig_id ?? `${entry.title}-${index}`} accent="mint" className="p-6 md:p-8">
             <div className="flex items-start justify-between gap-4">
               <Pill tone="mint">{entry.category_name ?? entry.category_id ?? 'Team work'}</Pill>
               {entry.approved_at && <span className="text-xs opacity-50">{entry.approved_at.slice(0, 10)}</span>}

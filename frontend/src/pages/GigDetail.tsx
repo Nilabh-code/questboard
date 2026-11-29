@@ -14,6 +14,8 @@ function messageOf(cause: unknown, fallback: string): string {
 export default function GigDetail() {
   const { gigId = '' } = useParams()
   const [gig, setGig] = useState<GigOut | null>(null)
+  const [groups, setGroups] = useState<GroupOut[]>([])
+  const [versions, setVersions] = useState<VersionOut[]>([])
   const [comments, setComments] = useState<CommentOut[]>([])
   const [note, setNote] = useState('')
   const [links, setLinks] = useState('')
@@ -23,16 +25,15 @@ export default function GigDetail() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const group: GroupOut | null = gig?.groups?.[0] ?? null
-  const groupId = group?.group_id ?? ''
+  // GET /api/gigs/{id} returns only the raw gig row. Groups and versions are
+  // separate read endpoints, so the group id is derived from the fetched list.
+  const group: GroupOut | null = groups[0] ?? null
+  const groupId = group?.id ?? ''
   const gigPath = `/api/gigs/${encodeURIComponent(gigId)}`
-  const groupPath = groupId ? `${gigPath}/groups/${encodeURIComponent(groupId)}` : ''
-  const versions: Array<VersionOut & { group_id?: string }> = [
-    ...(gig?.versions ?? []),
-    ...(gig?.groups ?? []).flatMap((item) =>
-      (item.versions ?? []).map((version) => ({ ...version, group_id: item.group_id })),
-    ),
-  ]
+  const groupsPath = `${gigPath}/groups`
+  const groupPath = groupId ? `${groupsPath}/${encodeURIComponent(groupId)}` : ''
+  const versionsPath = groupId ? `${groupPath}/versions` : ''
+  const commentsPath = groupId ? `${groupPath}/comments` : ''
 
   useEffect(() => {
     let active = true
@@ -45,28 +46,74 @@ export default function GigDetail() {
 
   useEffect(() => {
     let active = true
-    if (!groupPath) {
+    void api<GroupOut[]>(groupsPath)
+      .then((items) => { if (active) setGroups(Array.isArray(items) ? items : []) })
+      .catch(() => { if (active) setGroups([]) })
+    return () => { active = false }
+  }, [groupsPath])
+
+  async function refreshGroups() {
+    try {
+      const items = await api<GroupOut[]>(groupsPath)
+      setGroups(Array.isArray(items) ? items : [])
+    } catch {
+      // The action already succeeded; keep the current group view.
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    if (!versionsPath) {
+      setVersions([])
+      return () => { active = false }
+    }
+    void api<VersionOut[]>(versionsPath)
+      .then((items) => { if (active) setVersions(Array.isArray(items) ? items : []) })
+      .catch(() => { if (active) setVersions([]) })
+    return () => { active = false }
+  }, [versionsPath])
+
+  async function refreshVersions() {
+    if (!versionsPath) return
+    try {
+      const items = await api<VersionOut[]>(versionsPath)
+      setVersions(Array.isArray(items) ? items : [])
+    } catch {
+      // Keep the last good version list.
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    if (!commentsPath) {
       setComments([])
       return () => { active = false }
     }
-    void api<CommentOut[]>(`${groupPath}/comments`)
+    void api<CommentOut[]>(commentsPath)
       .then((items) => { if (active) setComments(Array.isArray(items) ? items : []) })
       .catch(() => { if (active) setComments([]) })
     return () => { active = false }
-  }, [groupPath])
+  }, [commentsPath])
+
+  async function refreshComments() {
+    if (!commentsPath) return
+    try {
+      const items = await api<CommentOut[]>(commentsPath)
+      setComments(Array.isArray(items) ? items : [])
+    } catch {
+      // Keep the last good thread.
+    }
+  }
 
   async function send(path: string, body?: string, okMessage?: string) {
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      const result = await api<unknown>(path, {
+      await api<unknown>(path, {
         method: 'POST',
         ...(body === undefined ? {} : { body }),
       })
-      if (result && typeof result === 'object' && 'gig_id' in result) {
-        setGig(result as GigOut)
-      }
       if (okMessage) setNotice(okMessage)
       return true
     } catch (cause) {
@@ -79,51 +126,53 @@ export default function GigDetail() {
 
   async function claim() {
     const done = await send(`${gigPath}/claim`, undefined, 'Your group now owns this gig.')
-    if (done && !gig?.groups?.length) {
-      try {
-        setGig(await api<GigOut>(gigPath))
-      } catch {
-        // The claim notice is enough; the next reload will show the group.
-      }
-    }
+    if (done) await refreshGroups()
   }
 
   async function addVersion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!groupId || !note.trim()) {
+    if (!groupPath || !note.trim()) {
       setError('Claim the gig and write a change note before adding a version.')
       return
     }
     const linksList = links.split('\n').map((link) => link.trim()).filter(Boolean)
-    const done = await send(`${groupPath}/versions`, JSON.stringify({ note: note.trim(), links: linksList }), 'Version added.')
+    const done = await send(
+      `${groupPath}/versions`,
+      JSON.stringify({ note: note.trim(), links: linksList }),
+      'Version added.',
+    )
     if (done) {
       setNote('')
       setLinks('')
+      await refreshVersions()
     }
   }
 
   async function submit() {
-    await send(`${groupPath}/submit`, undefined, 'Work submitted for review.')
+    const done = await send(`${groupPath}/submit`, undefined, 'Work submitted for review.')
+    if (done) await refreshGroups()
   }
 
   async function review(decision: 'approve' | 'request-changes') {
-    if (!groupId) return
-    await send(`${groupPath}/${decision}`, JSON.stringify({ comment: reviewComment.trim() }),
-      decision === 'approve' ? 'Gig approved.' : 'Changes requested.')
-    if (decision === 'approve') setReviewComment('')
+    if (!groupPath) return
+    const done = await send(
+      `${groupPath}/${decision}`,
+      JSON.stringify({ comment: reviewComment.trim() }),
+      decision === 'approve' ? 'Gig approved.' : 'Changes requested.',
+    )
+    if (done) {
+      if (decision === 'approve') setReviewComment('')
+      await refreshGroups()
+    }
   }
 
   async function postComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!groupId || !commentDraft.trim()) return
-    const done = await send(`${groupPath}/comments`, JSON.stringify({ body: commentDraft.trim() }))
+    if (!commentsPath || !commentDraft.trim()) return
+    const done = await send(commentsPath, JSON.stringify({ body: commentDraft.trim() }))
     if (done) {
       setCommentDraft('')
-      try {
-        setComments(await api<CommentOut[]>(`${groupPath}/comments`))
-      } catch {
-        // Keep the thread as it was; the comment was accepted by the server.
-      }
+      await refreshComments()
     }
   }
 
@@ -169,12 +218,10 @@ export default function GigDetail() {
               {group && (
                 <Card accent="mint" className="mt-6 p-6">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="qb-label">Your group</span>
-                    <Pill tone="mint">{group.status ?? 'active'}</Pill>
+                    <span className="qb-label">{group.name || 'Your group'}</span>
+                    <Pill tone="mint">{group.status || 'active'}</Pill>
                   </div>
-                  <p className="mt-3 text-sm opacity-70">
-                    {group.members?.length ?? 0} member{(group.members?.length ?? 0) === 1 ? '' : 's'}
-                  </p>
+                  <p className="mt-3 text-sm opacity-70">Group space for {group.name || group.id}</p>
                   <Button className="mt-6" disabled={busy} onClick={() => { void submit() }}>
                     Submit work
                   </Button>
@@ -185,9 +232,9 @@ export default function GigDetail() {
               {versions.length === 0 && <p className="mt-4 text-sm opacity-60">No versions yet.</p>}
               <div className="mt-4">
                 {versions.map((version, index) => (
-                  <Card key={version.version_id ?? `${version.note}-${index}`} className="mt-4 p-5">
+                  <Card key={version.id} className="mt-4 p-5">
                     <span className="qb-label">
-                      Version {version.number ?? version.version ?? index + 1}
+                      Version {version.version ?? index + 1}
                     </span>
                     <p className="mt-2 text-sm leading-relaxed">{version.note}</p>
                     {version.links && version.links.length > 0 && (
@@ -243,11 +290,9 @@ export default function GigDetail() {
                 <div className="mt-4">
                   {comments.length === 0 && <p className="text-sm opacity-60">No comments yet.</p>}
                   {comments.map((comment, index) => (
-                    <div key={comment.comment_id ?? `${comment.body}-${index}`} className="qb-row">
+                    <div key={comment.id ?? `${comment.body}-${index}`} className="qb-row">
                       <p className="text-sm">{comment.body}</p>
-                      <span className="text-xs opacity-50">
-                        {comment.author_name ?? comment.user_id ?? comment.author_id ?? ''}
-                      </span>
+                      <span className="text-xs opacity-50">{comment.user_id}</span>
                     </div>
                   ))}
                   <form onSubmit={(event) => { void postComment(event) }} className="mt-5 space-y-4">

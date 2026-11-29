@@ -17,6 +17,11 @@ export default function Leaderboard() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    // No team means there is no category endpoint to call; avoid `/api/teams//categories`.
+    if (!teamId) {
+      setCategories([])
+      return
+    }
     let active = true
     void api<CategoryOut[]>(`/api/teams/${encodeURIComponent(teamId)}/categories`)
       .then((items) => { if (active) setCategories(Array.isArray(items) ? items : []) })

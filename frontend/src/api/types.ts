@@ -87,14 +87,17 @@ export type VersionIn = { note: string; links?: string[] }
 export type CommentIn = { body: string }
 export type ReviewIn = { comment: string }
 
+/** Backend rows use `id` as the primary key — never a prefixed alias. */
 export type VersionOut = {
-  version_id?: string
-  number?: number
-  version?: number
+  id: string
+  gig_id: string
+  group_id: string
+  version: number
   note: string
+  body?: string
   links?: string[]
-  created_at?: string
   author_id?: string
+  created_at?: string
 }
 
 export type GroupMemberOut = {
@@ -103,38 +106,42 @@ export type GroupMemberOut = {
 }
 
 export type GroupOut = {
-  group_id: string
-  gig_id?: string
-  status?: string
-  members?: Array<string | GroupMemberOut>
-  versions?: VersionOut[]
+  id: string
+  gig_id: string
+  team_id: string
+  lead_id?: string
+  name: string
+  status: string
+  submitted_at?: string | null
+  approved_at?: string | null
   created_at?: string
 }
 
 export type CommentOut = {
-  comment_id?: string
+  id: string
+  gig_id: string
+  group_id: string
+  user_id: string
   body: string
-  user_id?: string
-  author_id?: string
-  author_name?: string | null
   created_at?: string
 }
 
 export type GigOut = {
-  gig_id: string
-  team_id?: string
+  id: string
+  team_id: string
   title: string
   brief: string
-  category_id?: string
-  category_name?: string | null
+  category_id: string
   deadline: string
-  points?: number
+  points: number
   status: string
-  max_groups?: number
-  open_gig?: boolean
-  groups?: GroupOut[]
-  versions?: VersionOut[]
+  max_groups: number
+  open_gig: boolean
+  creator_id?: string
+  note?: string
+  links?: string[]
   created_at?: string
+  updated_at?: string
 }
 
 /** Public aggregates only: no private gig detail crosses the team boundary. */
@@ -146,6 +153,7 @@ export type LeaderboardRow = {
 }
 
 export type ShowcaseEntry = {
+  id?: string
   gig_id?: string
   title: string
   brief?: string

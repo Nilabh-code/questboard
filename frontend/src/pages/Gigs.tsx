@@ -38,6 +38,16 @@ export default function Gigs() {
     void api<GigOut[]>(`/api/gigs?team_id=${encodeURIComponent(teamId)}`)
       .then((rows) => { if (active) setGigs(Array.isArray(rows) ? rows : []) })
       .catch(() => { if (active) setGigs([]) })
+    return () => { active = false }
+  }, [teamId])
+
+  useEffect(() => {
+    // No team means there is no category endpoint to call; avoid `/api/teams//categories`.
+    if (!teamId) {
+      setCategories([])
+      return
+    }
+    let active = true
     void api<CategoryOut[]>(`/api/teams/${encodeURIComponent(teamId)}/categories`)
       .then((rows) => { if (active) setCategories(Array.isArray(rows) ? rows : []) })
       .catch(() => { if (active) setCategories([]) })
@@ -54,7 +64,7 @@ export default function Gigs() {
     }
     setBusy(true)
     try {
-      const created = await api<GigOut>('/api/gigs', {
+      const result = await api<GigOut>('/api/gigs', {
         method: 'POST',
         body: JSON.stringify({
           ...draft,
@@ -64,7 +74,8 @@ export default function Gigs() {
           max_groups: Number(draft.max_groups) || 1,
         }),
       })
-      setGigs((rows) => [created, ...rows])
+      // The created row's identifier is `id`; prepend with that exact value.
+      setGigs((rows) => [{ ...result, id: result.id }, ...rows])
       setDraft(emptyDraft())
       setPosted(true)
     } catch (cause) {
@@ -108,7 +119,7 @@ export default function Gigs() {
           )}
           <div className="mt-6 space-y-5">
             {gigs.map((gig) => (
-              <Card key={gig.gig_id} accent={gig.status === 'done' ? 'mint' : 'ink'} className="p-6">
+              <Card key={gig.id} accent={gig.status === 'done' ? 'mint' : 'ink'} className="p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <Pill tone={gig.status === 'done' ? 'mint' : 'ink'}>{gig.status.replace(/_/g, ' ')}</Pill>
@@ -118,11 +129,11 @@ export default function Gigs() {
                 </div>
                 <p className="mt-3 text-sm leading-relaxed opacity-70">{gig.brief}</p>
                 <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs opacity-60">
-                  <span>{gig.category_name ?? gig.category_id ?? 'Uncategorised'}</span>
+                  <span>{categories.find((category) => category.id === gig.category_id)?.name || gig.category_id || 'Uncategorised'}</span>
                   <span>Due {formatDate(gig.deadline)}</span>
                 </div>
                 <Link
-                  to={gigHref(gig.gig_id)}
+                  to={gigHref(gig.id)}
                   className="mt-6 inline-block font-display text-sm underline underline-offset-4 hover:text-vermilion"
                 >
                   Open gig
