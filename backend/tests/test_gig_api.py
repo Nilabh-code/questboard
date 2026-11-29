@@ -172,9 +172,9 @@ def _create_gig(api: TestClient, category_id: str, title: str = "Gig") -> str:
     return _pk(response.json(), "id", "gig_id")
 
 
-def _approve_flow(api: TestClient, gig_id: str) -> str:
+def _approve_flow(api: TestClient, gig_id: str, claimer: str = "u2") -> str:
     """Claim → version → submit → approve by the (non-member) owner."""
-    member = _auth("u2")
+    member = _auth(claimer)
     claim = api.post(f"/api/gigs/{gig_id}/claim", headers=member)
     assert claim.status_code < 300, claim.text
     group_id = _pk(claim.json(), "group_id", "id")
@@ -204,6 +204,7 @@ def test_all_contracted_paths_are_mounted(api):
         "/api/gigs/{gig_id}",
         "/api/gigs/{gig_id}/claim",
         "/api/gigs/{gig_id}/groups/{group_id}/versions",
+        "/api/gigs/{gig_id}/groups",
         "/api/gigs/{gig_id}/groups/{group_id}/submit",
         "/api/gigs/{gig_id}/groups/{group_id}/request-changes",
         "/api/gigs/{gig_id}/groups/{group_id}/approve",
@@ -314,7 +315,9 @@ def test_showcase_contains_only_approved_entries(api, seeded):
     pending = _create_gig(api, seeded["art_id"], "Pending gig")
     _approve_flow(api, approved)
 
-    response = api.get(f"/api/showcase?team_id={seeded['team_id']}")
+    response = api.get(
+        f"/api/showcase?team_id={seeded['team_id']}", headers=_auth("u1")
+    )
     assert response.status_code == 200, response.text
     shown = [_pk(row, "id", "gig_id") for row in response.json()]
     assert approved in shown
@@ -335,3 +338,135 @@ def test_certificates_return_name_points_rank_and_issued_at(api, seeded):
     assert body["points"] > 0
     assert body["rank"] >= 1
     assert body["issued_at"]
+
+
+def test_showcase_requires_bearer_token(api, seeded):
+    response = api.get(f"/api/showcase?team_id={seeded['team_id']}")
+    assert response.status_code == 401, response.text
+    assert response.headers.get("WWW-Authenticate") == "Bearer"
+
+
+def test_showcase_uses_real_category_grants(api, seeded):
+    tech = _create_gig(api, seeded["tech_id"], "Granted tech")
+    art = _create_gig(api, seeded["art_id"], "Granted art")
+    _approve_flow(api, tech)
+    _approve_flow(api, art, claimer="u4")
+
+    tech_view = api.get(
+        f"/api/showcase?team_id={seeded['team_id']}", headers=_auth("u2")
+    )
+    assert tech_view.status_code == 200, tech_view.text
+    shown = [_pk(row, "id", "gig_id") for row in tech_view.json()]
+    assert tech in shown and art not in shown
+
+    art_view = api.get(
+        f"/api/showcase?team_id={seeded['team_id']}", headers=_auth("u4")
+    )
+    assert art_view.status_code == 200, art_view.text
+    shown = [_pk(row, "id", "gig_id") for row in art_view.json()]
+    assert art in shown and tech not in shown
+
+    foreign = api.get("/api/showcase?team_id=another-team", headers=_auth("u1"))
+    assert foreign.status_code == 403, foreign.text
+
+
+def test_certificate_rejects_user_without_active_team_membership(api, seeded, client):
+    team_id = seeded["team_id"]
+    client.table("users").insert(
+        {
+            "id": "outsider",
+            "user_id": "outsider",
+            "name": "Secret Outsider",
+            "email": "outsider@gmail.com",
+        }
+    ).execute()
+    client.table("memberships").insert(
+        {"team_id": "other-team", "user_id": "outsider", "status": "active"}
+    ).execute()
+    client.table("memberships").insert(
+        {"team_id": team_id, "user_id": "pending-u", "status": "pending"}
+    ).execute()
+
+    for user_id in ("outsider", "pending-u", "unknown-u"):
+        response = api.get(
+            f"/api/certificates?team_id={team_id}&user_id={user_id}"
+        )
+        assert response.status_code == 404, response.text
+        assert "Secret Outsider" not in response.text
+
+
+def test_certificate_fallback_sums_amount_and_breaks_ties(api, seeded, client):
+    team_id = seeded["team_id"]
+    rows = (
+        ("u2", "gig_base", 50, "2026-05-01T00:00:00Z", team_id),
+        ("u2", "on_time_bonus", 50, "2026-05-04T00:00:00Z", team_id),
+        ("u3", "gig_base", 100, "2026-05-02T00:00:00Z", team_id),
+        # A foreign-team row for u2 must not affect points, rank or issued_at.
+        ("u2", "other_gig", 100000, "2026-06-01T00:00:00Z", "other-team"),
+    )
+    for user_id, reason, amount, when, row_team in rows:
+        client.table("points_ledger").insert(
+            {
+                "team_id": row_team,
+                "gig_id": "tie-gig",
+                "recipient_id": user_id,
+                "reason": reason,
+                "amount": amount,
+                "points": 999999,  # stale column; must not be summed
+                "created_at": when,
+            }
+        ).execute()
+
+    u2 = api.get(f"/api/certificates?team_id={team_id}&user_id=u2")
+    assert u2.status_code == 200, u2.text
+    body = u2.json()
+    assert body["points"] == 100
+    assert body["rank"] == 1  # equal totals: u2 has the earlier ledger row
+    assert body["issued_at"] == "2026-05-04T00:00:00Z"
+    assert body["name"] == "User u2"
+
+    u3 = api.get(f"/api/certificates?team_id={team_id}&user_id=u3")
+    assert u3.status_code == 200, u3.text
+    body = u3.json()
+    assert body["points"] == 100
+    assert body["rank"] == 2
+    assert body["issued_at"] == "2026-05-02T00:00:00Z"
+
+
+def test_group_and_version_lists_require_auth_and_gig_scope(api, seeded):
+    gig_id = _create_gig(api, seeded["tech_id"], "Group list gig")
+    claim = api.post(f"/api/gigs/{gig_id}/claim", headers=_auth("u2"))
+    assert claim.status_code == 201, claim.text
+    group_id = _pk(claim.json(), "group_id", "id")
+    version = api.post(
+        f"/api/gigs/{gig_id}/groups/{group_id}/versions",
+        json={"note": "draft one", "links": []},
+        headers=_auth("u2"),
+    )
+    assert version.status_code == 201, version.text
+
+    other_gig = _create_gig(api, seeded["tech_id"], "Other gig")
+    other_claim = api.post(f"/api/gigs/{other_gig}/claim", headers=_auth("u3"))
+    other_group = _pk(other_claim.json(), "group_id", "id")
+
+    groups = api.get(f"/api/gigs/{gig_id}/groups", headers=_auth("u1"))
+    assert groups.status_code == 200, groups.text
+    assert [_pk(row, "id", "group_id") for row in groups.json()] == [group_id]
+
+    versions = api.get(
+        f"/api/gigs/{gig_id}/groups/{group_id}/versions", headers=_auth("u1")
+    )
+    assert versions.status_code == 200, versions.text
+    assert [row.get("note") for row in versions.json()] == ["draft one"]
+
+    crossed = api.get(
+        f"/api/gigs/{gig_id}/groups/{other_group}/versions", headers=_auth("u1")
+    )
+    assert crossed.status_code == 200, crossed.text
+    assert crossed.json() == []
+
+    assert api.get(f"/api/gigs/{gig_id}/groups").status_code == 401
+    assert (
+        api.get(f"/api/gigs/{gig_id}/groups/{group_id}/versions").status_code == 401
+    )
+    assert api.get(f"/api/gigs/{gig_id}/groups", headers=_auth("u4")).status_code == 403

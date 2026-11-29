@@ -6,7 +6,6 @@ no client-side permissions: the service layer owns category grants, team
 boundaries, the single-active-group rule and ledger idempotency.
 """
 
-from inspect import Parameter, signature
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -36,39 +35,6 @@ def _text(payload: dict | str) -> str:
         if payload.get(key):
             return str(payload[key])
     return ""
-
-
-def _add_comment(
-    client: Any, user: AuthUser, gig_id: str, group_id: str, payload: dict | str
-) -> dict:
-    """Bridge the comment body to either supported Task 2 parameter shape.
-
-    The frozen Task 2 contract names ``add_comment`` but leaves its last
-    parameter unspecified; accept both a ``payload`` object and a raw string.
-    """
-    body = _text(payload)
-    try:
-        params = [
-            parameter
-            for parameter in signature(add_comment).parameters.values()
-            if parameter.kind
-            in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
-        ]
-    except (TypeError, ValueError):  # pragma: no cover - defensive only
-        params = []
-    takes_payload = False
-    if len(params) > 4:
-        parameter = params[4]
-        annotation = parameter.annotation
-        takes_payload = parameter.name in {
-            "payload",
-            "data",
-            "comment_in",
-            "commentin",
-        } or (isinstance(annotation, type) and hasattr(annotation, "model_validate"))
-    if takes_payload:
-        return add_comment(client, user, gig_id, group_id, {"body": body})
-    return add_comment(client, user, gig_id, group_id, body)
 
 
 @gigs_router.post("", status_code=status.HTTP_201_CREATED)
@@ -101,6 +67,46 @@ def get_gig_endpoint(
     client: Any = Depends(get_db_client),
 ) -> dict:
     return get_gig(client, user, gig_id)
+
+
+@gigs_router.get("/{gig_id}/groups")
+def list_groups_endpoint(
+    gig_id: str,
+    user: AuthUser = Depends(get_current_user),
+    client: Any = Depends(get_db_client),
+) -> list[dict]:
+    """Read-scoped group projection permitted by the controller ruling.
+
+    ``get_gig`` enforces the team boundary and the caller's category grant
+    before any group row is read; only groups of that gig are returned.
+    """
+    get_gig(client, user, gig_id)
+    return [
+        dict(row)
+        for row in client.table("gig_groups")
+        .select("*")
+        .eq("gig_id", gig_id)
+        .execute()["data"]
+    ]
+
+
+@gigs_router.get("/{gig_id}/groups/{group_id}/versions")
+def list_versions_endpoint(
+    gig_id: str,
+    group_id: str,
+    user: AuthUser = Depends(get_current_user),
+    client: Any = Depends(get_db_client),
+) -> list[dict]:
+    """Read-scoped version projection, gated by the same gig check."""
+    get_gig(client, user, gig_id)
+    return [
+        dict(row)
+        for row in client.table("versions")
+        .select("*")
+        .eq("gig_id", gig_id)
+        .eq("group_id", group_id)
+        .execute()["data"]
+    ]
 
 
 @gigs_router.post("/{gig_id}/claim", status_code=status.HTTP_201_CREATED)
@@ -177,7 +183,7 @@ def add_comment_endpoint(
     user: AuthUser = Depends(get_current_user),
     client: Any = Depends(get_db_client),
 ) -> dict:
-    return _add_comment(client, user, gig_id, group_id, payload)
+    return add_comment(client, user, gig_id, group_id, _text(payload))
 
 
 __all__ = ["gigs_router"]

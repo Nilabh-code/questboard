@@ -1,17 +1,17 @@
-"""Public read-only endpoints: leaderboard, showcase and certificates.
+"""Read endpoints: leaderboard, showcase and certificates.
 
-These routes take ``team_id`` as a query parameter and never require a Bearer
-token. The leaderboard projection is deliberately whitelisted: private gig
-detail must never leave the team boundary, so only the four published aggregate
-fields can be serialized. Certificates and showcase are derived from already
-public aggregate/approved rows.
+The leaderboard is a public aggregate: ``team_id`` selects the team and only
+the four whitelisted aggregate fields are serialized. Showcase is a real
+projection of approved submissions, so it requires a Bearer token and the
+caller's own role/category grants decide what is visible. Certificate
+fallbacks are derived from the same team-scoped ledger.
 """
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..deps import AuthUser, get_db_client
+from ..deps import AuthUser, get_current_user, get_db_client, require_team
 from ..services.gigs import list_showcase, public_leaderboard
 
 leaderboard_router = APIRouter(tags=["leaderboard"])
@@ -19,30 +19,8 @@ leaderboard_router = APIRouter(tags=["leaderboard"])
 PUBLIC_FIELDS = ("user_id", "name", "points", "rank")
 
 
-def _public_viewer(client: Any, team_id: str) -> AuthUser:
-    """A tokenless viewer scoped to the requested team.
-
-    The showcase service accepts an ``AuthUser``; an admin-equivalent viewer
-    with every category grant in that team keeps the call team-scoped without
-    inventing a real member's identity or exposing another team's rows.
-    """
-    categories = (
-        client.table("categories").select("id").eq("team_id", team_id).execute()["data"]
-    )
-    return AuthUser(
-        user_id="public",
-        email="",
-        team_id=team_id,
-        status="active",
-        role_id="",
-        powers=["admin"],
-        category_ids=[row["id"] for row in categories if row.get("id")],
-        is_owner=True,
-    )
-
-
 def _totals(ledger: list[dict]) -> dict[str, int]:
-    """Sum each recipient's ledger once, ignoring duplicate (gig, reason)."""
+    """Sum each recipient's ledger ``amount`` once, ignoring duplicate rows."""
     seen: set[tuple[Any, ...]] = set()
     totals: dict[str, int] = {}
     for row in ledger:
@@ -53,7 +31,7 @@ def _totals(ledger: list[dict]) -> dict[str, int]:
         recipient = row.get("recipient_id") or row.get("user_id")
         if recipient:
             totals[str(recipient)] = totals.get(str(recipient), 0) + int(
-                row.get("points") or 0
+                row.get("amount") or 0
             )
     return totals
 
@@ -70,9 +48,16 @@ def leaderboard_endpoint(
 
 @leaderboard_router.get("/api/showcase")
 def showcase_endpoint(
-    team_id: str, client: Any = Depends(get_db_client)
+    team_id: str,
+    user: AuthUser = Depends(get_current_user),
+    client: Any = Depends(get_db_client),
 ) -> list[dict]:
-    return list_showcase(client, _public_viewer(client, team_id), team_id)
+    own_team = require_team(user)
+    if team_id != own_team:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cannot read another team"
+        )
+    return list_showcase(client, user, user.team_id)
 
 
 @leaderboard_router.get("/api/certificates")
@@ -81,9 +66,27 @@ def certificates_endpoint(
     user_id: str,
     client: Any = Depends(get_db_client),
 ) -> dict:
-    issued = client.table("certificates").select("*").eq("team_id", team_id).eq(
-        "user_id", user_id
-    ).execute()["data"]
+    memberships = (
+        client.table("memberships")
+        .select("*")
+        .eq("team_id", team_id)
+        .eq("user_id", user_id)
+        .eq("status", "active")
+        .execute()["data"]
+    )
+    if not memberships:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active member with that id in this team",
+        )
+
+    issued = (
+        client.table("certificates")
+        .select("*")
+        .eq("team_id", team_id)
+        .eq("user_id", user_id)
+        .execute()["data"]
+    )
     certificate = issued[0] if issued else {}
 
     ledger = (
@@ -93,16 +96,28 @@ def certificates_endpoint(
         .execute()["data"]
     )
     totals = _totals(ledger)
-    ranked = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+
+    first_seen: dict[str, str] = {}
+    last_seen: dict[str, str] = {}
+    for row in ledger:
+        recipient = row.get("recipient_id") or row.get("user_id")
+        stamp = str(row.get("created_at") or "")
+        if not recipient or not stamp:
+            continue
+        uid = str(recipient)
+        if uid not in first_seen or stamp < first_seen[uid]:
+            first_seen[uid] = stamp
+        if uid not in last_seen or stamp > last_seen[uid]:
+            last_seen[uid] = stamp
+
+    ranked = sorted(
+        totals,
+        key=lambda uid: (-totals[uid], first_seen.get(uid, "9999"), uid),
+    )
     rank = next(
-        (index for index, (uid, _) in enumerate(ranked, start=1) if uid == user_id),
+        (index for index, uid in enumerate(ranked, start=1) if uid == user_id),
         0,
     )
-    latest = ""
-    for row in ledger:
-        stamp = row.get("issued_at") or row.get("created_at") or ""
-        if stamp and str(stamp) > latest:
-            latest = str(stamp)
 
     users = client.table("users").select("*").eq("id", user_id).execute()["data"]
     if not users:
@@ -129,7 +144,7 @@ def certificates_endpoint(
         "issued_at": (
             certificate.get("issued_at")
             or certificate.get("created_at")
-            or latest
+            or last_seen.get(user_id, "")
         ),
     }
 
