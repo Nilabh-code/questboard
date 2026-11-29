@@ -27,13 +27,18 @@ def _rows(result: Any) -> list[dict]:
 def _bind_drive(drive: Any, connection: dict) -> Any:
     """Bind a real adapter to one team; injected fakes need no binding."""
     if hasattr(drive, "for_team"):
-        return drive.for_team(connection["refresh_token"], connection["folder_id"])
+        return drive.for_team(
+            connection["refresh_token"],
+            connection["folder_id"],
+            connection["client_id"],
+            connection["client_secret"],
+        )
     return drive
 
 
-def require_connection(client: Any, secret: str, team_id: str) -> dict:
+def require_connection(client: Any, settings: Any, team_id: str) -> dict:
     """Fail closed with 409 unless the team has usable connected Drive credentials."""
-    connection = connected_drive(client, secret, team_id)
+    connection = connected_drive(client, settings, team_id)
     if not connection:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_CONNECTION)
     return connection
@@ -41,7 +46,7 @@ def require_connection(client: Any, secret: str, team_id: str) -> dict:
 
 def store_private_attachment(
     client: Any,
-    secret: str,
+    settings: Any,
     user: AuthUser,
     drive: Any,
     name: str,
@@ -56,7 +61,7 @@ def store_private_attachment(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Cannot upload to another team"
         )
-    connection = require_connection(client, secret, target_team)
+    connection = require_connection(client, settings, target_team)
     clean_name = safe_filename(name)
     clean_mime = (mime_type or DEFAULT_MIME_TYPE).split(";")[0].strip() or DEFAULT_MIME_TYPE
 
@@ -88,9 +93,9 @@ def store_private_attachment(
     }
 
 
-def drive_for_attachment(client: Any, secret: str, team_id: str, drive: Any) -> Any:
+def drive_for_attachment(client: Any, settings: Any, team_id: str, drive: Any) -> Any:
     """Bind a proxy download to the owning team's credentials."""
-    return _bind_drive(drive, require_connection(client, secret, team_id))
+    return _bind_drive(drive, require_connection(client, settings, team_id))
 
 
 __all__ = [

@@ -1,13 +1,13 @@
-"""Per-team Drive OAuth, encrypted token storage and migration contract.
+"""Per-team Drive OAuth, private token files and opaque attachment contract.
 
-Every collaborator is offline: httpx.post and Drive services are faked, and
-all credentials below are throwaway test strings, never real secrets.
+Every collaborator is offline: the one httpx call and Drive services are
+monkeypatched, and all credential strings below are throwaway placeholders.
 """
 
 import base64
 import hashlib
 import hmac
-import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +24,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from app import drive_oauth as oauth  # noqa: E402
-from app.config import Settings, settings  # noqa: E402
+from app.config import settings  # noqa: E402
 from app.routers import attachments as attachments_module  # noqa: E402
 from app.routers import include_routers  # noqa: E402
 
@@ -32,13 +32,13 @@ TEAM = "drive-team"
 USER = "owner"
 VOLUNTEER = "volunteer"
 SECRET = settings.jwt_secret
-CLIENT_ID = "client-id.apps.googleusercontent.com"
-CLIENT_SECRET = "test-client-secret-value"
-REDIRECT = "https://pi.example/questboard/api/drive/callback"
-REFRESH = "plain-refresh-token-for-tests"
+CLIENT_ID = "unit-test-oauth-client-id"
+CLIENT_SECRET = "unit-test-oauth-client-secret"
+REDIRECT = "https://app.example.test/questboard/api/drive/oauth/callback"
+REFRESH = "unit-test-refresh-token"
 SCOPE = "https://www.googleapis.com/auth/drive"
-FILE_ID = "secret-file-id"
-FOLDER = "extracted-folder-id"
+FILE_ID = "unit-test-file-id"
+FOLDER = "unit-test-folder-id"
 PAYLOAD = b"assignment bytes"
 
 
@@ -60,7 +60,7 @@ def token_response(monkeypatch):
 
     def fake_post(url, data=None, timeout=None, **kwargs):
         captured.update({"url": url, "data": dict(data or {}), "timeout": timeout})
-        id_token = jwt.encode({"email": "owner@example.com"}, "test-id-token-key", algorithm="HS256")
+        id_token = jwt.encode({"email": "owner@example.com"}, "unit-test-id-token-key", algorithm="HS256")
         return FakeResponse(
             {
                 "access_token": "short-lived-access-token",
@@ -81,8 +81,7 @@ def app(client):
     application.state.client = client
     application.state.settings = SimpleNamespace(
         jwt_secret=SECRET,
-        google_client_id=CLIENT_ID,
-        google_client_secret=CLIENT_SECRET,
+        google_client_id="sign-in-only-client-id",
         drive_oauth_redirect_uri=REDIRECT,
     )
     return application
@@ -96,8 +95,6 @@ def app_without_redirect(client):
     application.state.client = client
     application.state.settings = SimpleNamespace(
         jwt_secret=SECRET,
-        google_client_id=CLIENT_ID,
-        google_client_secret=CLIENT_SECRET,
         drive_oauth_redirect_uri=None,
     )
     return application
@@ -120,6 +117,7 @@ def seeded(client):
         client.table("memberships").insert(
             {"team_id": TEAM, "user_id": user_id, "role_id": role_id, "status": "active"}
         ).execute()
+    oauth.set_team_client(TEAM, CLIENT_ID, CLIENT_SECRET, REDIRECT)
     return client
 
 
@@ -162,7 +160,20 @@ def test_folder_link_extraction_rejects_non_folder_values(raw):
         oauth.extract_drive_folder_id(raw)
 
 
-def test_team_creation_persists_only_the_extracted_folder_id(app, seeded):
+def test_team_creation_requires_both_drive_client_fields(app, seeded):
+    api = TestClient(app)
+    seeded.table("users").insert(
+        {"id": "new-owner", "email": "new-owner@example.com", "name": "New owner"}
+    ).execute()
+    for body in (
+        {"name": "Missing secret", "drive_client_id": CLIENT_ID},
+        {"name": "Missing id", "drive_client_secret": CLIENT_SECRET},
+        {"name": "Empty", "drive_client_id": "", "drive_client_secret": CLIENT_SECRET},
+    ):
+        assert api.post("/api/teams", headers=_headers("new-owner"), json=body).status_code == 422
+
+
+def test_team_creation_writes_client_file_and_never_a_folder(app, seeded):
     seeded.table("users").insert(
         {"id": "new-owner", "email": "new-owner@example.com", "name": "New owner"}
     ).execute()
@@ -171,15 +182,20 @@ def test_team_creation_persists_only_the_extracted_folder_id(app, seeded):
         headers=_headers("new-owner"),
         json={
             "name": "Folder team",
+            "drive_client_id": CLIENT_ID,
+            "drive_client_secret": CLIENT_SECRET,
             "drive_folder_id": f"https://drive.google.com/drive/folders/{FOLDER}?usp=sharing",
         },
     )
     assert response.status_code == 201, response.text
+    assert CLIENT_SECRET not in response.text
     assert "drive_folder_id" not in response.json()
     team_id = response.json()["team_id"]
     row = seeded.table("teams").select("*").eq("id", team_id).execute()["data"][0]
-    assert row["drive_folder_id"] == FOLDER
+    assert row["drive_folder_id"] is None
     assert row["drive_status"] == "not_connected"
+    assert oauth.team_client(team_id)["client_id"] == CLIENT_ID
+    assert oauth.team_client(team_id)["client_secret"] == CLIENT_SECRET
 
 
 # --- signed state -----------------------------------------------------------
@@ -187,6 +203,7 @@ def test_team_creation_persists_only_the_extracted_folder_id(app, seeded):
 
 def test_signed_state_is_bound_to_team_user_and_single_use(client):
     state = oauth.issue_state(client, SECRET, TEAM, USER)
+    assert oauth.verify_state(client, SECRET, state)["team_id"] == TEAM
     payload = oauth.consume_state(client, SECRET, state)
     assert payload is not None
     assert (payload["team_id"], payload["user_id"]) == (TEAM, USER)
@@ -211,13 +228,6 @@ def test_expired_state_is_rejected(client, monkeypatch):
     assert oauth.consume_state(client, SECRET, state) is None
 
 
-def test_state_from_another_user_does_not_grant_team_access(client):
-    state = oauth.issue_state(client, SECRET, TEAM, USER)
-    payload = oauth.consume_state(client, SECRET, state)
-    assert payload["user_id"] == USER
-    assert payload["user_id"] != VOLUNTEER
-
-
 def test_state_hmac_uses_sha256_derived_key_with_a_short_secret(client):
     short = "x"  # shorter than 32 bytes: derivation must supply the key length
     state = oauth.issue_state(client, short, TEAM, USER)
@@ -239,32 +249,6 @@ def test_timestamp_helper_is_a_real_iso_string():
     assert isinstance(stamp, str) and "now()" not in stamp
     parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     assert parsed.tzinfo is not None
-
-
-def test_callback_stores_a_real_timestamp_not_sql_now(app, seeded, token_response):
-    api = TestClient(app)
-    state = _state_from(api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).json()["authorize_url"])
-    assert api.get(
-        "/api/drive/oauth/callback",
-        params={"code": "one-time-code", "state": state},
-        follow_redirects=False,
-    ).status_code == 302
-    rows = seeded.table("team_drive_connections").select("*").eq("team_id", TEAM).execute()["data"]
-    stamp = rows[0]["updated_at"]
-    assert isinstance(stamp, str) and "now()" not in stamp
-    assert datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo is not None
-
-
-# --- token encryption -------------------------------------------------------
-
-
-def test_token_encryption_round_trip_uses_jwt_secret_derived_key():
-    ciphertext = oauth.encrypt_token(REFRESH, SECRET)
-    assert ciphertext != REFRESH
-    assert REFRESH not in ciphertext
-    assert oauth.decrypt_token(ciphertext, SECRET) == REFRESH
-    with pytest.raises(Exception):
-        oauth.decrypt_token(ciphertext, "a-different-secret")
 
 
 # --- HTTP endpoints ---------------------------------------------------------
@@ -319,7 +303,7 @@ def test_derived_redirect_uses_request_host_and_root_path(app_without_redirect, 
     assert token_response["data"]["redirect_uri"].endswith("/questboard/api/drive/oauth/callback")
 
 
-def test_connect_is_owner_only_and_returns_authorize_url(app, seeded):
+def test_connect_is_owner_only_and_uses_only_the_team_client(app, seeded):
     denied = _connect(app, VOLUNTEER)
     assert denied.status_code == 403
 
@@ -334,15 +318,15 @@ def test_connect_is_owner_only_and_returns_authorize_url(app, seeded):
     assert query["scope"] == [SCOPE]
     assert query["access_type"] == ["offline"]
     assert query["prompt"] == ["consent"]
-    assert CLIENT_SECRET not in response.text
-    assert REFRESH not in response.text
+    for value in (CLIENT_SECRET, REFRESH, "sign-in-only-client-id"):
+        assert value not in response.text
 
 
-def test_connect_fails_endpoint_when_google_secret_is_missing(app, seeded):
-    app.state.settings.google_client_secret = None
+def test_connect_without_a_team_client_fails_closed(app, seeded, tmp_path):
+    os.remove(tmp_path / ".tokens" / "teams" / TEAM / "oauth_client.json")
     response = _connect(app)
-    assert response.status_code == 503
-    assert CLIENT_SECRET not in response.text
+    assert response.status_code == 409
+    assert "complete team creation" in response.json()["detail"].lower()
 
 
 def test_status_never_exposes_identifiers(app, seeded):
@@ -350,20 +334,17 @@ def test_status_never_exposes_identifiers(app, seeded):
     denied = api.get(f"/api/teams/{TEAM}/drive/status", headers=_headers(VOLUNTEER))
     assert denied.status_code == 403
 
-    before = api.get(f"/api/teams/{TEAM}/drive/status", headers=_headers(USER)).json()
-    assert before == {"connected": False, "status": "not_connected"}
-    assert oauth.issue_state(seeded, SECRET, TEAM, USER)
-    response = api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER))
-    assert response.status_code == 200
+    before = api.get("/api/drive/status", headers=_headers(USER)).json()
+    assert before == {"connected": False, "status": "reconnect"}
+    assert api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).status_code == 200
     after = api.get(f"/api/teams/{TEAM}/drive/status", headers=_headers(USER))
     assert after.status_code == 200
-    assert set(after.json()) == {"connected", "status"}
-    assert after.json() == {"connected": False, "status": "pending"}
+    assert after.json() == {"connected": False, "status": "reconnect"}
     for value in (REFRESH, CLIENT_SECRET, FOLDER, "owner@example.com"):
         assert value not in after.text
 
 
-def test_callback_exchanges_code_stores_encrypted_token_and_redirects(app, seeded, token_response):
+def test_callback_exchanges_code_with_team_client_and_writes_private_token(app, seeded, token_response):
     api = TestClient(app)
     connect = api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER))
     state = _state_from(connect.json()["authorize_url"])
@@ -378,20 +359,19 @@ def test_callback_exchanges_code_stores_encrypted_token_and_redirects(app, seede
     for value in (REFRESH, CLIENT_SECRET, state, "one-time-code", "owner@example.com"):
         assert value not in response.headers["location"]
 
-    connection = seeded.table("team_drive_connections").select("*").eq("team_id", TEAM).execute()["data"]
-    assert len(connection) == 1
-    assert connection[0]["encrypted_refresh_token"] != REFRESH
-    assert REFRESH not in connection[0]["encrypted_refresh_token"]
-    assert oauth.decrypt_token(connection[0]["encrypted_refresh_token"], SECRET) == REFRESH
-    assert connection[0]["scope"] == SCOPE
-    assert connection[0]["email"] == "owner@example.com"
-    assert connection[0]["connected_by"] == USER
-    assert seeded.table("teams").select("*").eq("id", TEAM).execute()["data"][0]["drive_status"] == "connected"
-
-    status = api.get(f"/api/teams/{TEAM}/drive/status", headers=_headers(USER)).json()
-    assert status == {"connected": True, "status": "connected"}
+    token = oauth.read_team_token(TEAM)
+    assert token["refresh_token"] == REFRESH
+    assert token["email"] == "owner@example.com"
+    assert token["scope"] == SCOPE
     assert token_response["data"]["code"] == "one-time-code"
+    assert token_response["data"]["client_id"] == CLIENT_ID
+    assert token_response["data"]["client_secret"] == CLIENT_SECRET
     assert token_response["data"]["redirect_uri"] == REDIRECT
+    assert seeded.table("team_drive_connections").select("*").execute()["data"] == []
+    team_row = seeded.table("teams").select("*").eq("id", TEAM).execute()["data"][0]
+    assert team_row["drive_status"] == "connected"
+    assert isinstance(team_row["drive_connected_at"], str)
+    assert "now()" not in team_row["drive_connected_at"]
 
 
 def test_callback_rejects_state_replay_and_missing_code(app, seeded, token_response):
@@ -407,9 +387,22 @@ def test_callback_rejects_state_replay_and_missing_code(app, seeded, token_respo
     assert replay.headers["location"] == "/questboard/create-team?drive=error&reason=invalid_state"
     missing = api.get("/api/drive/oauth/callback", params={"state": state}, follow_redirects=False)
     assert "drive=error" in missing.headers["location"]
+    assert oauth.read_team_token(TEAM)["refresh_token"] == REFRESH
 
-    rows = seeded.table("team_drive_connections").select("*").eq("team_id", TEAM).execute()["data"]
-    assert len(rows) == 1  # replay did not overwrite the connection
+
+def test_folder_endpoint_is_admin_only_validates_and_reports_coarse_status(app, seeded):
+    api = TestClient(app)
+    url = f"/api/teams/{TEAM}/drive/folder"
+    assert api.post(url, headers=_headers(VOLUNTEER), json={"drive_folder_id": FOLDER}).status_code == 403
+    assert api.post(url, headers=_headers(USER), json={"drive_folder_id": "https://example.com/x"}).status_code == 422
+    response = api.post(
+        url, headers=_headers(USER), json={"drive_folder_id": f"https://drive.google.com/drive/folders/{FOLDER}"}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"connected": False, "status": "reconnect"}
+    row = seeded.table("teams").select("*").eq("id", TEAM).execute()["data"][0]
+    assert row["drive_folder_id"] == FOLDER
+    assert FOLDER not in response.text
 
 
 # --- upload gating ----------------------------------------------------------
@@ -423,48 +416,36 @@ class NoCallDrive:
         raise AssertionError("Drive must not be touched without a connection")
 
 
-def test_upload_is_blocked_when_team_has_no_connected_drive(app, seeded, monkeypatch):
-    drive = NoCallDrive()
-    monkeypatch.setattr(attachments_module, "get_drive", lambda: drive)
-    response = TestClient(app).post(
+def _post_file(app, user=USER):
+    return TestClient(app).post(
         "/api/attachments",
-        headers=_headers(USER),
+        headers=_headers(user),
         files={"file": ("a.pdf", PAYLOAD, "application/pdf")},
     )
+
+
+def test_upload_is_blocked_when_team_has_no_folder(app, seeded, monkeypatch):
+    monkeypatch.setattr(attachments_module, "get_drive", lambda: NoCallDrive())
+    response = _post_file(app)
     assert response.status_code == 409
     assert "reconnect" in response.json()["detail"].lower()
     assert seeded.table("attachments").select("*").execute()["data"] == []
 
 
-def test_stale_encrypted_token_shows_reconnect_error(app, seeded, monkeypatch):
+def test_upload_is_blocked_when_team_has_no_token(app, seeded, monkeypatch):
     seeded.table("teams").update({"drive_folder_id": FOLDER}).eq("id", TEAM).execute()
-    seeded.table("team_drive_connections").insert(
-        {
-            "team_id": TEAM,
-            "encrypted_refresh_token": "not-a-valid-fernet-token",
-            "scope": SCOPE,
-            "connected_by": USER,
-            "email": "owner@example.com",
-        }
-    ).execute()
-    drive = NoCallDrive()
-    monkeypatch.setattr(attachments_module, "get_drive", lambda: drive)
-    response = TestClient(app).post(
-        "/api/attachments",
-        headers=_headers(USER),
-        files={"file": ("a.pdf", PAYLOAD, "application/pdf")},
-    )
-    assert response.status_code == 409
-    assert "reconnect" in response.json()["detail"].lower()
+    monkeypatch.setattr(attachments_module, "get_drive", lambda: NoCallDrive())
+    assert _post_file(app).status_code == 409
 
 
 class RecordingDrive:
     def __init__(self):
         self.bound = None
         self.uploads = []
+        self.downloads = []
 
-    def for_team(self, refresh_token, folder_id):
-        self.bound = (refresh_token, folder_id)
+    def for_team(self, refresh_token, folder_id, client_id, client_secret):
+        self.bound = (refresh_token, folder_id, client_id, client_secret)
         return self
 
     def upload(self, name, mime_type, data, team_id=None):
@@ -472,27 +453,37 @@ class RecordingDrive:
         return FILE_ID
 
     def download(self, file_id):
+        self.downloads.append(file_id)
         return PAYLOAD
 
 
-def test_upload_uses_team_oauth_token_and_folder(app, seeded, monkeypatch, token_response):
+def test_upload_binds_all_team_credentials_and_stays_opaque(app, seeded, monkeypatch, token_response):
     drive = RecordingDrive()
     monkeypatch.setattr(attachments_module, "get_drive", lambda: drive)
+    api = TestClient(app)
     seeded.table("teams").update({"drive_folder_id": FOLDER}).eq("id", TEAM).execute()
-    state = _state_from(TestClient(app).post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).json()["authorize_url"])
-    assert TestClient(app).get(
+    state = _state_from(api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).json()["authorize_url"])
+    assert api.get(
         "/api/drive/oauth/callback", params={"code": "c", "state": state}, follow_redirects=False
     ).status_code == 302
 
-    response = TestClient(app).post(
-        "/api/attachments",
-        headers=_headers(USER),
-        files={"file": ("a.pdf", PAYLOAD, "application/pdf")},
-    )
+    assert api.get("/api/drive/status", headers=_headers(USER)).json() == {
+        "connected": True,
+        "status": "ok",
+    }
+    response = _post_file(app)
     assert response.status_code == 201, response.text
+    assert set(response.json()) == {"token", "name", "mime_type", "url"}
     assert response.json()["url"] == f"/api/attachments/{response.json()['token']}"
-    assert drive.bound == (REFRESH, FOLDER)
+    assert drive.bound == (REFRESH, FOLDER, CLIENT_ID, CLIENT_SECRET)
     assert drive.uploads == [("a.pdf", "application/pdf", PAYLOAD, TEAM)]
+    for value in (REFRESH, CLIENT_SECRET, FILE_ID, FOLDER):
+        assert value not in response.text
+
+    proxied = api.get(response.json()["url"], headers=_headers(USER))
+    assert proxied.status_code == 200
+    assert proxied.content == PAYLOAD
+    assert drive.downloads == [FILE_ID]
 
 
 # --- migration contract -----------------------------------------------------

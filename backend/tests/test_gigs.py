@@ -61,7 +61,7 @@ def world(client):
             {"id": user_id, "email": f"{user_id}@questboard.demo", "name": user_id.title()}
         ).execute()
 
-    team = create_team(client, "owner", TeamIn(name="Ecolosium"))
+    team = create_team(client, "owner", TeamIn(name="Ecolosium", drive_client_id="unit-test-team-client-id", drive_client_secret="unit-test-team-client-secret"))
     team_id = team.team_id
     owner_role = client.table("roles").select().eq("team_id", team_id).eq("is_owner", True).execute()["data"][0]
     categories = {
@@ -285,7 +285,7 @@ def test_overdue_gig_applies_flat_minus_sixty(world):
 
 
 def test_foreign_team_leaderboard_is_public_only(world, client):
-    other = create_team(client, "outsider", TeamIn(name="Other Team"))
+    other = create_team(client, "outsider", TeamIn(name="Other Team", drive_client_id="unit-test-team-client-id", drive_client_secret="unit-test-team-client-secret"))
     client.table("users").select().eq("id", "outsider").update({"name": "Outsider"}).execute()
     client.table("points_ledger").insert(
         {

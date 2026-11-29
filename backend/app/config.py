@@ -38,33 +38,23 @@ class Settings(BaseSettings):
         default=None, validation_alias=_env("JWT_SECRET", "QB_JWT_SECRET")
     )
 
-    # Google/Drive credentials: server-side only. Drive is a private backend
-    # store; no Drive URL, file id or folder id is ever sent to a student.
+    # Google sign-in only. Drive never uses an application-wide client: each
+    # team supplies its own OAuth client at creation and it is stored in a
+    # private per-team file (never in the database or the browser).
     google_client_id: str | None = Field(
         default=None, validation_alias=_env("GOOGLE_CLIENT_ID", "QB_GOOGLE_CLIENT_ID")
     )
-    google_client_secret: str | None = Field(
-        default=None,
-        validation_alias=_env("GOOGLE_CLIENT_SECRET", "QB_GOOGLE_CLIENT_SECRET"),
+    # Server-side root for per-team OAuth client/token files. Relative paths
+    # resolve against the server's working directory; the directory is
+    # gitignored and every file is written privately (0600) and atomically.
+    drive_token_dir: str = Field(
+        default=".tokens", validation_alias=_env("QB_DRIVE_TOKEN_DIR", "DRIVE_TOKEN_DIR")
     )
     # No host-specific default: when unset, the callback URL is derived from
     # the incoming request, so one build works on any host or root path.
     drive_oauth_redirect_uri: str | None = Field(
         default=None,
         validation_alias=_env("DRIVE_OAUTH_REDIRECT_URI", "QB_DRIVE_OAUTH_REDIRECT_URI"),
-    )
-    # Legacy service-account settings are accepted by the config parser for
-    # deployment compatibility, but Drive operations use the team OAuth grant.
-    google_drive_service_account_json: str | None = Field(
-        default=None,
-        validation_alias=_env(
-            "GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON",
-            "QB_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON",
-        ),
-    )
-    google_drive_folder_id: str | None = Field(
-        default=None,
-        validation_alias=_env("GOOGLE_DRIVE_FOLDER_ID", "QB_GOOGLE_DRIVE_FOLDER_ID"),
     )
 
     @property

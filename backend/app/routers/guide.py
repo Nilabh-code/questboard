@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
 from ..deps import AuthUser, get_current_user, get_db_client, require_power, require_team
-from ..drive_oauth import app_settings, drive_secret, timestamp_iso
+from ..drive_oauth import app_settings, timestamp_iso
 from ..services.attachments import store_private_attachment
 from ..storage import DEFAULT_MIME_TYPE, get_drive
 
@@ -48,10 +48,9 @@ async def publish_guide(
     """Upload the guide through the private attachment proxy for this team."""
     require_power(user, PUBLISH_POWER)
     team_id = require_team(user)
-    secret = drive_secret(app_settings(request))
     attachment = store_private_attachment(
         client,
-        secret,
+        app_settings(request),
         user,
         get_drive(),
         file.filename or "guide",

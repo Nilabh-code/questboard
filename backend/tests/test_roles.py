@@ -60,7 +60,7 @@ def seeded(client):
             {"id": user_id, "email": f"u{user_id[-1]}@gmail.com", "name": f"User {user_id}"}
         ).execute()
     result = create_team(
-        client, "u1", TeamIn(name="Ecolosium", preset="club", colour="#E4572E")
+        client, "u1", TeamIn(name="Ecolosium", preset="club", colour="#E4572E", drive_client_id="unit-test-team-client-id", drive_client_secret="unit-test-team-client-secret")
     )
     owner_role = (
         client.table("roles").select().eq("team_id", result.team_id).execute()["data"][0]

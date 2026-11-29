@@ -10,6 +10,16 @@ os.environ.setdefault("QB_SUPABASE_URL", "http://localhost:54321")
 os.environ.setdefault("QB_SUPABASE_SERVICE_KEY", "fake-service-key")
 os.environ.setdefault("QB_JWT_SECRET", "fake-jwt-secret-for-tests")
 
+# Placeholder team OAuth values used by unit tests (never real credentials).
+TEAM_CLIENT_ID = "unit-test-team-client-id"
+TEAM_CLIENT_SECRET = "unit-test-team-client-secret"
+
+
+@pytest.fixture(autouse=True)
+def isolated_drive_token_dir(tmp_path, monkeypatch):
+    """Keep every test's per-team credential files out of the repository."""
+    monkeypatch.setenv("QB_DRIVE_TOKEN_DIR", str(tmp_path / ".tokens"))
+
 
 class FakeTable:
     def __init__(self, store: dict[str, list[dict]], name: str) -> None:

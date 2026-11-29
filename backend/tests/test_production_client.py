@@ -49,7 +49,9 @@ def test_settings_accept_bare_production_env_names(clean_env):
     clean_env.setenv("SUPABASE_URL", "https://example.supabase.co")
     clean_env.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key")
     clean_env.setenv("JWT_SECRET", "test-jwt-secret")
-    clean_env.setenv("GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
+    clean_env.setenv("GOOGLE_CLIENT_ID", "unit-test-sign-in-client-id")
+    # Legacy host-wide Drive settings must not become global configuration.
+    clean_env.setenv("GOOGLE_CLIENT_SECRET", "unit-test-sign-in-client-secret")
     clean_env.setenv("GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON", "/srv/secrets/drive.json")
     clean_env.setenv("GOOGLE_DRIVE_FOLDER_ID", "test-folder-id")
 
@@ -58,9 +60,10 @@ def test_settings_accept_bare_production_env_names(clean_env):
     assert config.supabase_service_key == "test-service-role-key"
     assert config.supabase_service_role_key == "test-service-role-key"
     assert config.jwt_secret == "test-jwt-secret"
-    assert config.google_client_id == "test-client-id.apps.googleusercontent.com"
-    assert config.google_drive_service_account_json == "/srv/secrets/drive.json"
-    assert config.google_drive_folder_id == "test-folder-id"
+    assert config.google_client_id == "unit-test-sign-in-client-id"
+    assert not hasattr(config, "google_client_secret")
+    assert not hasattr(config, "google_drive_service_account_json")
+    assert not hasattr(config, "google_drive_folder_id")
 
 
 def test_settings_keep_qb_prefixed_env_names(clean_env):
