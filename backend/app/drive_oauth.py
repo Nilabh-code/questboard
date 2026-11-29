@@ -29,6 +29,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 TOKEN_URI = TOKEN_URL
 STATE_TTL_SECONDS = 600
 CALLBACK_PATH = "/api/drive/callback"
+# The registered route lives under /oauth; both shapes are accepted when
+# deriving the app's base path from a configured callback URL.
+CALLBACK_ROUTE_PATH = "/api/drive/oauth/callback"
 CREATE_TEAM_PATH = "/create-team"
 _FOLDER_ID = r"[A-Za-z0-9_-]+"
 _DRIVE_FOLDERS_PATH = re.compile(rf"^/drive/(?:u/\d+/)?folders/({_FOLDER_ID})/?$")
@@ -53,12 +56,22 @@ def _secret_bytes(secret: str) -> bytes:
     return secret.encode("utf-8")
 
 
+def _hmac_key(secret: str) -> bytes:
+    """Derive a full 32-byte HMAC key, independent of secret length."""
+    return hashlib.sha256(_secret_bytes(secret)).digest()
+
+
 def _timestamp(now: float | None = None) -> float:
     return time.time() if now is None else now
 
 
 def _iso(when: float) -> str:
     return datetime.fromtimestamp(when, tz=timezone.utc).isoformat()
+
+
+def timestamp_iso() -> str:
+    """Real ISO-8601 UTC value for timestamptz columns (never SQL ``now()``)."""
+    return _iso(_timestamp())
 
 
 def extract_drive_folder_id(value: Any) -> str:
@@ -95,7 +108,7 @@ def extract_drive_folder_id(value: Any) -> str:
 
 def _sign_payload(payload: dict, secret: str) -> str:
     encoded = _b64u(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-    signature = _b64u(hmac.new(_secret_bytes(secret), encoded.encode("ascii"), hashlib.sha256).digest())
+    signature = _b64u(hmac.new(_hmac_key(secret), encoded.encode("ascii"), hashlib.sha256).digest())
     return f"{encoded}.{signature}"
 
 
@@ -130,7 +143,7 @@ def consume_state(client: Any, secret: str, state: str) -> dict | None:
     encoded, signature = state.split(".")
     try:
         expected = _b64u(
-            hmac.new(_secret_bytes(secret), encoded.encode("ascii"), hashlib.sha256).digest()
+            hmac.new(_hmac_key(secret), encoded.encode("ascii"), hashlib.sha256).digest()
         )
     except (UnicodeEncodeError, OAuthError):
         return None
@@ -180,7 +193,7 @@ def encrypt_token(value: str, secret: str) -> str:
 
     if not value or not isinstance(value, str):
         raise OAuthError("No token to encrypt")
-    key = base64.urlsafe_b64encode(hashlib.sha256(_secret_bytes(secret)).digest())
+    key = base64.urlsafe_b64encode(_hmac_key(secret))
     return Fernet(key).encrypt(value.encode("utf-8")).decode("ascii")
 
 
@@ -190,7 +203,7 @@ def decrypt_token(ciphertext: str, secret: str) -> str:
 
     if not ciphertext or not isinstance(ciphertext, str):
         raise OAuthError("No stored token to decrypt")
-    key = base64.urlsafe_b64encode(hashlib.sha256(_secret_bytes(secret)).digest())
+    key = base64.urlsafe_b64encode(_hmac_key(secret))
     try:
         return Fernet(key).decrypt(ciphertext.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError, UnicodeDecodeError) as exc:
@@ -259,10 +272,11 @@ def exchange_code(client_id: str, client_secret: str, redirect_uri: str, code: s
 
 
 def app_redirect_path(redirect_uri: str) -> str:
-    """Derive the app's base path from the configured callback URI."""
+    """Derive the app's base path from a configured or derived callback URI."""
     path = urlparse(redirect_uri or "").path
-    if path.endswith(CALLBACK_PATH):
-        return path[: -len(CALLBACK_PATH)]
+    for suffix in (CALLBACK_ROUTE_PATH, CALLBACK_PATH):
+        if path.endswith(suffix):
+            return path[: -len(suffix)]
     return ""
 
 
@@ -309,6 +323,7 @@ def client_id_and_secret(settings: Any) -> tuple[str, str]:
 
 __all__ = [
     "CALLBACK_PATH",
+    "CALLBACK_ROUTE_PATH",
     "CREATE_TEAM_PATH",
     "SCOPE",
     "STATE_TTL_SECONDS",
@@ -325,4 +340,5 @@ __all__ = [
     "exchange_code",
     "extract_drive_folder_id",
     "issue_state",
+    "timestamp_iso",
 ]

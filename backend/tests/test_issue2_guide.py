@@ -5,6 +5,7 @@ opaque /api/attachments/<token> proxy; raw Drive URLs or ids never appear.
 """
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import jwt
@@ -152,6 +153,14 @@ def test_guide_is_backed_by_team_guides_and_proxy_download(api, client, drive):
 
 def body_url(token):
     return f"/api/attachments/{token}"
+
+
+def test_guide_publish_stores_a_real_timestamp_not_sql_now(api, client):
+    assert _publish(api).status_code == 201
+    rows = client.table("team_guides").select("*").eq("team_id", TEAM).execute()["data"]
+    stamp = rows[0]["updated_at"]
+    assert isinstance(stamp, str) and "now()" not in stamp
+    assert datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo is not None
 
 
 def test_get_guide_returns_404_until_published(api):

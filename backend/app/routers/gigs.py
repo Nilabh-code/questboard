@@ -27,6 +27,14 @@ from ..services.gigs import (
 gigs_router = APIRouter(prefix="/api/gigs", tags=["gigs"])
 
 
+def _group_member_ids(client: Any, group_id: str) -> list[str]:
+    """User ids only — no names, emails or other group fields."""
+    rows = (
+        client.table("group_members").select("user_id").eq("group_id", group_id).execute()["data"]
+    )
+    return sorted({str(row["user_id"]) for row in rows if row.get("user_id")})
+
+
 def _text(payload: dict | str) -> str:
     """Read review/comment text from either a JSON body or a plain string."""
     if isinstance(payload, str):
@@ -81,13 +89,17 @@ def list_groups_endpoint(
     before any group row is read; only groups of that gig are returned.
     """
     get_gig(client, user, gig_id)
-    return [
-        dict(row)
-        for row in client.table("gig_groups")
+    groups = []
+    for row in (
+        client.table("gig_groups")
         .select("*")
         .eq("gig_id", gig_id)
         .execute()["data"]
-    ]
+    ):
+        projected = dict(row)
+        projected["member_ids"] = _group_member_ids(client, str(row.get("id") or ""))
+        groups.append(projected)
+    return groups
 
 
 @gigs_router.get("/{gig_id}/groups/{group_id}/versions")

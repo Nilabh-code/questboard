@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
 from ..deps import AuthUser, get_current_user, get_db_client, require_power, require_team
-from ..drive_oauth import app_settings, drive_secret
+from ..drive_oauth import app_settings, drive_secret, timestamp_iso
 from ..services.attachments import store_private_attachment
 from ..storage import DEFAULT_MIME_TYPE, get_drive
 
@@ -64,7 +64,7 @@ async def publish_guide(
         "name": attachment["name"],
         "mime_type": attachment["mime_type"],
         "published_by": user.user_id,
-        "updated_at": "now()",
+        "updated_at": timestamp_iso(),
     }
     existing = _rows(client.table("team_guides").select("team_id").eq("team_id", team_id).execute())
     if existing:

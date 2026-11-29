@@ -66,8 +66,6 @@ class FakeTable:
         elif self._op == "update":
             for row in matches:
                 row.update(self._patch)
-                if "updated_at" in row:
-                    row["updated_at"] = "2026-01-01T00:00:00Z"
             data = [dict(row) for row in matches]
         elif self._op == "delete":
             matching_ids = {id(row) for row in matches}

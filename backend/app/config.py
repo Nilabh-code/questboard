@@ -18,11 +18,6 @@ def _env(*names: str) -> AliasChoices:
     return AliasChoices(*names)
 
 
-DEFAULT_DRIVE_OAUTH_REDIRECT_URI = (
-    "https://pi.tailcb8887.ts.net:10000/questboard/api/drive/callback"
-)
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="QB_", populate_by_name=True)
 
@@ -52,8 +47,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=_env("GOOGLE_CLIENT_SECRET", "QB_GOOGLE_CLIENT_SECRET"),
     )
-    drive_oauth_redirect_uri: str = Field(
-        default=DEFAULT_DRIVE_OAUTH_REDIRECT_URI,
+    # No host-specific default: when unset, the callback URL is derived from
+    # the incoming request, so one build works on any host or root path.
+    drive_oauth_redirect_uri: str | None = Field(
+        default=None,
         validation_alias=_env("DRIVE_OAUTH_REDIRECT_URI", "QB_DRIVE_OAUTH_REDIRECT_URI"),
     )
     # Legacy service-account settings are accepted by the config parser for

@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -83,6 +84,21 @@ def app(client):
         google_client_id=CLIENT_ID,
         google_client_secret=CLIENT_SECRET,
         drive_oauth_redirect_uri=REDIRECT,
+    )
+    return application
+
+
+@pytest.fixture
+def app_without_redirect(client):
+    """No configured callback: the URI must come from the incoming request."""
+    application = FastAPI()
+    include_routers(application)
+    application.state.client = client
+    application.state.settings = SimpleNamespace(
+        jwt_secret=SECRET,
+        google_client_id=CLIENT_ID,
+        google_client_secret=CLIENT_SECRET,
+        drive_oauth_redirect_uri=None,
     )
     return application
 
@@ -202,6 +218,43 @@ def test_state_from_another_user_does_not_grant_team_access(client):
     assert payload["user_id"] != VOLUNTEER
 
 
+def test_state_hmac_uses_sha256_derived_key_with_a_short_secret(client):
+    short = "x"  # shorter than 32 bytes: derivation must supply the key length
+    state = oauth.issue_state(client, short, TEAM, USER)
+    encoded, signature = state.split(".")
+    derived = hmac.new(
+        hashlib.sha256(short.encode("utf-8")).digest(), encoded.encode("ascii"), hashlib.sha256
+    ).digest()
+    raw = hmac.new(short.encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).digest()
+    assert signature == oauth._b64u(derived)
+    assert signature != oauth._b64u(raw)
+    assert oauth.consume_state(client, short, f"{encoded}.{oauth._b64u(raw)}") is None
+    payload = oauth.consume_state(client, short, state)
+    assert payload is not None
+    assert (payload["team_id"], payload["user_id"]) == (TEAM, USER)
+
+
+def test_timestamp_helper_is_a_real_iso_string():
+    stamp = oauth.timestamp_iso()
+    assert isinstance(stamp, str) and "now()" not in stamp
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    assert parsed.tzinfo is not None
+
+
+def test_callback_stores_a_real_timestamp_not_sql_now(app, seeded, token_response):
+    api = TestClient(app)
+    state = _state_from(api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).json()["authorize_url"])
+    assert api.get(
+        "/api/drive/oauth/callback",
+        params={"code": "one-time-code", "state": state},
+        follow_redirects=False,
+    ).status_code == 302
+    rows = seeded.table("team_drive_connections").select("*").eq("team_id", TEAM).execute()["data"]
+    stamp = rows[0]["updated_at"]
+    assert isinstance(stamp, str) and "now()" not in stamp
+    assert datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo is not None
+
+
 # --- token encryption -------------------------------------------------------
 
 
@@ -221,6 +274,49 @@ def test_defaults_return_only_redirect_uri(app):
     response = TestClient(app).get("/api/drive/oauth/defaults")
     assert response.status_code == 200
     assert response.json() == {"redirect_uri": REDIRECT}
+
+
+def test_redirect_uri_is_derived_from_request_when_unset(app_without_redirect, seeded, token_response):
+    derived = "http://testserver/api/drive/oauth/callback"
+    api = TestClient(app_without_redirect)
+    assert api.get("/api/drive/oauth/defaults").json() == {"redirect_uri": derived}
+
+    connect = api.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER))
+    assert connect.status_code == 200, connect.text
+    assert connect.json()["redirect_uri"] == derived
+    query = parse_qs(urlparse(connect.json()["authorize_url"]).query)
+    assert query["redirect_uri"] == [derived]
+
+    state = _state_from(connect.json()["authorize_url"])
+    callback = api.get(
+        "/api/drive/oauth/callback",
+        params={"code": "one-time-code", "state": state},
+        follow_redirects=False,
+    )
+    assert callback.status_code == 302
+    assert callback.headers["location"] == "/create-team?drive=connected"
+    assert token_response["data"]["redirect_uri"] == derived
+
+
+def test_derived_redirect_uses_request_host_and_root_path(app_without_redirect, seeded, token_response):
+    api = TestClient(app_without_redirect)
+    hosted = api.get("/api/drive/oauth/defaults", headers={"Host": "qa.example"})
+    assert hosted.json() == {"redirect_uri": "http://qa.example/api/drive/oauth/callback"}
+
+    mounted = TestClient(app_without_redirect, root_path="/questboard")
+    assert mounted.get("/api/drive/oauth/defaults").json() == {
+        "redirect_uri": "http://testserver/questboard/api/drive/oauth/callback"
+    }
+    state = _state_from(
+        mounted.post(f"/api/teams/{TEAM}/drive/connect", headers=_headers(USER)).json()["authorize_url"]
+    )
+    callback = mounted.get(
+        "/api/drive/oauth/callback",
+        params={"code": "one-time-code", "state": state},
+        follow_redirects=False,
+    )
+    assert callback.headers["location"] == "/questboard/create-team?drive=connected"
+    assert token_response["data"]["redirect_uri"].endswith("/questboard/api/drive/oauth/callback")
 
 
 def test_connect_is_owner_only_and_returns_authorize_url(app, seeded):
