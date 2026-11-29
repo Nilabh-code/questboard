@@ -74,6 +74,19 @@ def test_settings_keep_qb_prefixed_env_names(clean_env):
     assert config.jwt_secret == "legacy-secret"
 
 
+def test_drive_redirect_has_no_host_default_and_env_override_wins(clean_env):
+    for name in ("DRIVE_OAUTH_REDIRECT_URI", "QB_DRIVE_OAUTH_REDIRECT_URI"):
+        clean_env.delenv(name, raising=False)
+    clean_env.setenv("SUPABASE_URL", "https://example.supabase.co")
+    clean_env.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key")
+    clean_env.setenv("JWT_SECRET", "test-jwt-secret")
+
+    assert Settings().drive_oauth_redirect_uri is None
+
+    clean_env.setenv("DRIVE_OAUTH_REDIRECT_URI", "https://app.example/api/drive/callback")
+    assert Settings().drive_oauth_redirect_uri == "https://app.example/api/drive/callback"
+
+
 def test_production_client_factory_rejects_missing_credentials(clean_env):
     from app.supabase_client import get_production_client
 
@@ -202,8 +215,10 @@ def test_final_migration_has_fks_indexes_and_rls_on_all_app_tables():
 
 
 def test_final_migration_covers_service_table_names():
-    sql = (MIGRATIONS / "0003_production.sql").read_text(encoding="utf-8")
-    declared = set(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", sql.lower()))
+    sql_files = (MIGRATIONS / "0003_production.sql", MIGRATIONS / "0004_issue2_drive_guide.sql")
+    declared = set()
+    for path in sql_files:
+        declared.update(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", path.read_text(encoding="utf-8").lower()))
     used = set()
     for path in (BACKEND / "app").rglob("*.py"):
         used.update(re.findall(r'\.table\(["\'](\w+)["\']\)', path.read_text(encoding="utf-8")))

@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     google_client_id: str | None = Field(
         default=None, validation_alias=_env("GOOGLE_CLIENT_ID", "QB_GOOGLE_CLIENT_ID")
     )
+    google_client_secret: str | None = Field(
+        default=None,
+        validation_alias=_env("GOOGLE_CLIENT_SECRET", "QB_GOOGLE_CLIENT_SECRET"),
+    )
+    # No host-specific default: when unset, the callback URL is derived from
+    # the incoming request, so one build works on any host or root path.
+    drive_oauth_redirect_uri: str | None = Field(
+        default=None,
+        validation_alias=_env("DRIVE_OAUTH_REDIRECT_URI", "QB_DRIVE_OAUTH_REDIRECT_URI"),
+    )
+    # Legacy service-account settings are accepted by the config parser for
+    # deployment compatibility, but Drive operations use the team OAuth grant.
     google_drive_service_account_json: str | None = Field(
         default=None,
         validation_alias=_env(

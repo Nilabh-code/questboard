@@ -8,6 +8,8 @@ class TeamIn(BaseModel):
     preset: str = "club"
     colour: str = "#E4572E"
     logo_url: str | None = None
+    # A raw folder id or a Drive folder link. Only the extracted id is stored.
+    drive_folder_id: str | None = None
 
 
 class TeamOut(BaseModel):

@@ -5,9 +5,10 @@ is limited to ``services/__init__.py``, ``codes.py`` and ``categories.py``.
 Task 4 adds ``list_categories`` to ``categories.py`` without touching this file.
 """
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 from ..deps import AuthUser, require_power, require_team
+from ..drive_oauth import extract_drive_folder_id
 from ..schemas import PendingMemberOut, TeamIn, TeamOut
 from .categories import seed_categories
 from .codes import generate_code, issue_code, lookup_code
@@ -50,12 +51,18 @@ def _membership_out(client, row: dict) -> PendingMemberOut:
 def create_team(client, user_id: str, payload: TeamIn | dict) -> TeamOut:
     """Create a team, its single owner role/membership, categories and code."""
     data = TeamIn(**payload) if isinstance(payload, dict) else payload
+    try:
+        folder_id = extract_drive_folder_id(data.drive_folder_id) if data.drive_folder_id else None
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     team = client.table("teams").insert(
         {
             "name": data.name,
             "preset": data.preset,
             "colour": data.colour,
             "logo_url": data.logo_url,
+            "drive_folder_id": folder_id,
+            "drive_status": "not_connected",
         }
     ).execute()["data"][0]
     team_id = team["id"]
