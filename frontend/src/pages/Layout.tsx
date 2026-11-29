@@ -12,6 +12,9 @@ const nav = [
   { to: ROUTES.createTeam, label: 'Create a team', number: '02' },
   { to: ROUTES.joinTeam, label: 'Join with code', number: '03' },
   { to: ROUTES.admin, label: 'Team admin', number: '04' },
+  { to: ROUTES.gigs, label: 'Gigs', number: '05' },
+  { to: ROUTES.leaderboard, label: 'Leaderboard', number: '06' },
+  { to: ROUTES.showcase, label: 'Showcase', number: '07' },
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {

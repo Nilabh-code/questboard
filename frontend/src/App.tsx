@@ -4,10 +4,14 @@ import Admin from './pages/Admin'
 import AuthCallback from './pages/AuthCallback'
 import CreateTeam from './pages/CreateTeam'
 import Dashboard from './pages/Dashboard'
+import GigDetail from './pages/GigDetail'
+import Gigs from './pages/Gigs'
 import JoinTeam from './pages/JoinTeam'
 import GoogleCallback from './pages/GoogleCallback'
 import Layout from './pages/Layout'
+import Leaderboard from './pages/Leaderboard'
 import Login from './pages/Login'
+import Showcase from './pages/Showcase'
 import { AuthProvider, useAuth } from './state/AuthContext'
 import { TeamProvider } from './state/TeamContext'
 import { getDemoToken, isDemoMode } from './lib/demo'
@@ -40,6 +44,10 @@ export default function App() {
             <Route path={ROUTES.createTeam} element={withLayout(<CreateTeam />)} />
             <Route path={ROUTES.joinTeam} element={withLayout(<JoinTeam />)} />
             <Route path={ROUTES.admin} element={withLayout(<Admin />)} />
+            <Route path={ROUTES.gigs} element={withLayout(<Gigs />)} />
+            <Route path={ROUTES.gigDetail} element={withLayout(<GigDetail />)} />
+            <Route path={ROUTES.leaderboard} element={withLayout(<Leaderboard />)} />
+            <Route path={ROUTES.showcase} element={withLayout(<Showcase />)} />
             <Route path="*" element={<Navigate to={ROUTES.dashboard} replace />} />
           </Routes>
         </BrowserRouter>

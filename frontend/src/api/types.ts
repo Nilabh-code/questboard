@@ -71,3 +71,107 @@ export type RoleIn = {
   powers: string[]
   category_ids: string[]
 }
+
+/** Phase 2: gigs, groups, versions, reviews, public scores and certificates. */
+export type GigIn = {
+  title: string
+  brief: string
+  category_id: string
+  deadline: string
+  points?: number
+  max_groups?: number
+  open_gig?: boolean
+}
+
+export type VersionIn = { note: string; links?: string[] }
+export type CommentIn = { body: string }
+export type ReviewIn = { comment: string }
+
+/** Backend rows use `id` as the primary key — never a prefixed alias. */
+export type VersionOut = {
+  id: string
+  gig_id: string
+  group_id: string
+  version: number
+  note: string
+  body?: string
+  links?: string[]
+  author_id?: string
+  created_at?: string
+}
+
+export type GroupMemberOut = {
+  user_id: string
+  name?: string | null
+}
+
+export type GroupOut = {
+  id: string
+  gig_id: string
+  team_id: string
+  lead_id?: string
+  name: string
+  status: string
+  submitted_at?: string | null
+  approved_at?: string | null
+  created_at?: string
+}
+
+export type CommentOut = {
+  id: string
+  gig_id: string
+  group_id: string
+  user_id: string
+  body: string
+  created_at?: string
+}
+
+export type GigOut = {
+  id: string
+  team_id: string
+  title: string
+  brief: string
+  category_id: string
+  deadline: string
+  points: number
+  status: string
+  max_groups: number
+  open_gig: boolean
+  creator_id?: string
+  note?: string
+  links?: string[]
+  created_at?: string
+  updated_at?: string
+}
+
+/** Public aggregates only: no private gig detail crosses the team boundary. */
+export type LeaderboardRow = {
+  rank: number
+  user_id: string
+  name: string
+  points: number
+}
+
+export type ShowcaseEntry = {
+  id?: string
+  gig_id?: string
+  title: string
+  brief?: string
+  category_id?: string
+  category_name?: string | null
+  contributors?: Array<string | GroupMemberOut>
+  recipients?: Array<string | GroupMemberOut>
+  links?: string[]
+  approved_at?: string
+  submitted_at?: string
+}
+
+export type CertificateOut = {
+  user_id?: string
+  name: string
+  points: number
+  rank: number
+  issued_at: string
+  team_name?: string
+  signed_by?: string | null
+}

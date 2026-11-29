@@ -15,4 +15,13 @@ export const ROUTES = {
   createTeam: '/create-team',
   joinTeam: '/join-team',
   admin: '/admin',
+  gigs: '/gigs',
+  gigDetail: '/gigs/:gigId',
+  leaderboard: '/leaderboard',
+  showcase: '/showcase',
 } as const
+
+/** Deep link to one gig; ids are encoded once, here. */
+export function gigHref(gigId: string): string {
+  return `${ROUTES.gigs}/${encodeURIComponent(gigId)}`
+}
