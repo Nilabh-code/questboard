@@ -7,6 +7,11 @@
     <script>
       (function () {
         try {
+          var inQuestboard = location.pathname === '/questboard' || location.pathname.indexOf('/questboard/') === 0;
+          var baseEl = document.createElement('base');
+          baseEl.href = inQuestboard ? '/questboard/' : '/';
+          document.head.insertBefore(baseEl, document.head.firstChild);
+
           if (location.pathname === '/questboard') {
             location.replace('/questboard/' + location.search + location.hash);
             return;

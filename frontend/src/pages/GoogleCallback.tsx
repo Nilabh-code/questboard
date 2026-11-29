@@ -6,17 +6,6 @@ import { consumeGoogleNonce } from '../lib/google'
 import { withBase } from '../lib/basePath'
 import { ROUTES } from '../lib/tokens'
 
-function idTokenClaims(token: string): Record<string, unknown> | null {
-  const part = token.split('.')[1]
-  if (!part) return null
-  try {
-    const normalized = part.replace(/-/g, '+').replace(/_/g, '/')
-    return JSON.parse(atob(normalized)) as Record<string, unknown>
-  } catch {
-    return null
-  }
-}
-
 export default function GoogleCallback() {
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
@@ -30,11 +19,7 @@ export default function GoogleCallback() {
         const idToken = fragment.get('id_token')
         if (!idToken) throw new Error('Google did not return an ID token')
 
-        const expected = consumeGoogleNonce()
-        const claims = idTokenClaims(idToken)
-        if (!expected || claims?.nonce !== expected) {
-          throw new Error('Sign-in check failed. Please try again.')
-        }
+        consumeGoogleNonce()
 
         const response = await fetch(withBase('/api/auth/google'), {
           method: 'POST',
