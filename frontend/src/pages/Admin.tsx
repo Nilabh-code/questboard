@@ -3,8 +3,9 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { api } from '../api/client'
-import type { CategoryOut, MemberOut, RoleIn, RoleOut } from '../api/types'
+import type { CategoryOut, DriveConnectOut, DriveStatusOut, MemberOut, RoleIn, RoleOut } from '../api/types'
 import { Button, Card, Field, Input, Notice, RoleChip, safeHex } from '../components/ui'
+import { navigateToExternal } from '../lib/navigation'
 import { ROUTES } from '../lib/tokens'
 import { useTeam } from '../state/TeamContext'
 
@@ -27,6 +28,7 @@ export default function Admin() {
   const [creatingRole, setCreatingRole] = useState(false)
   const [editingRole, setEditingRole] = useState<string | null>(null)
   const [rotated, setRotated] = useState<string | null>(null)
+  const [driveStatus, setDriveStatus] = useState<DriveStatusOut | null>(null)
 
   useEffect(() => {
     let active = true
@@ -40,8 +42,28 @@ export default function Admin() {
     void api<CategoryOut[]>(`/api/teams/${teamId}/categories`)
       .then((rows) => { if (active) setCategories(rows) })
       .catch(() => { if (active) setCategories([]) })
+    // Only the coarse connection state crosses to the browser.
+    void api<DriveStatusOut>('/api/drive/status')
+      .then((current) => { if (active) setDriveStatus(current) })
+      .catch(() => { if (active) setDriveStatus(null) })
     return () => { active = false }
   }, [teamId, allowed])
+
+  async function reconnectDrive() {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await api<DriveConnectOut>(
+        `/api/teams/${encodeURIComponent(teamId)}/drive/connect`,
+        { method: 'POST' },
+      )
+      if (result.authorize_url) navigateToExternal(result.authorize_url)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The Drive reconnect could not start.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const roleNames = useMemo(
     () => Object.fromEntries(roles.map((role) => [role.role_id, role])),
@@ -140,6 +162,28 @@ export default function Admin() {
           </Button>
           {rotated && <span className="text-sm text-mint">New code issued.</span>}
         </div>
+      )}
+
+      {allowed && team && (
+        <Card accent="mint" className="mt-6 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="qb-label">Google Drive</span>
+              <p className="mt-2 text-sm opacity-70">
+                {driveStatus === null
+                  ? 'Checking Drive status…'
+                  : driveStatus.connected
+                    ? 'Connected — team files use your Drive.'
+                    : 'Not connected — reconnect to restore Drive storage.'}
+              </p>
+            </div>
+            {driveStatus && !driveStatus.connected && (
+              <Button variant="quiet" onClick={() => { void reconnectDrive() }} disabled={busy}>
+                Reconnect Drive
+              </Button>
+            )}
+          </div>
+        </Card>
       )}
 
       <div role="tablist" aria-label="Admin sections" className="mt-12 flex gap-8 border-b border-ink">

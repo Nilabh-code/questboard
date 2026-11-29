@@ -3,14 +3,18 @@ export type Health = { status: string }
 
 export type TeamPreset = 'School event' | 'Club' | 'Class' | 'Competition'
 
-export type TeamIn = {
+/** POST /api/teams body. The creator supplies their own Drive OAuth client. */
+export type TeamCreate = {
   name: string
   preset: TeamPreset
   colour: string
   logo_url?: string | null
-  /** A Drive folder link or raw id. The server stores only the extracted id. */
-  drive_folder_id?: string | null
+  drive_client_id: string
+  drive_client_secret: string
 }
+
+/** Backwards-compatible name for callers that still use the old type name. */
+export type TeamIn = TeamCreate
 
 export type TeamOut = {
   team_id: string
@@ -209,5 +213,10 @@ export type PermissionsOut = {
 export type GuideStatusOut = { published: boolean; can_publish: boolean }
 
 /** The team's own Drive OAuth hand-off; only authorize_url is ever consumed. */
-export type DriveConnectOut = { authorize_url: string; redirect_uri: string }
+export type DriveConnectOut = { authorize_url: string; redirect_uri?: string }
+
+/** Exact redirect URI the server requires in the creator's OAuth client. */
 export type DriveDefaultsOut = { redirect_uri: string }
+
+/** Opaque status: no folder link, account, file or folder identifiers. */
+export type DriveStatusOut = { connected: boolean; status: 'ok' | 'reconnect' }
