@@ -1,0 +1,197 @@
+"""Production Supabase config/client and final-schema contract tests.
+
+Everything here is offline: credentials are dummy *test* values and
+``create_client`` is patched, so no network call or real secret is involved.
+"""
+
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+BACKEND = Path(__file__).resolve().parents[1]
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+from app.config import Settings  # noqa: E402
+
+MIGRATIONS = BACKEND / "supabase" / "migrations"
+CREDENTIAL_ENV = (
+    "QB_SUPABASE_URL",
+    "SUPABASE_URL",
+    "QB_SUPABASE_SERVICE_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SERVICE_KEY",
+    "QB_JWT_SECRET",
+    "JWT_SECRET",
+    "QB_DEMO_MODE",
+    "DEMO_MODE",
+)
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for name in CREDENTIAL_ENV:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_settings_fail_without_supabase_url_and_service_role_key(clean_env):
+    with pytest.raises(ValidationError) as exc:
+        Settings(demo_mode=False)
+    message = str(exc.value)
+    assert "SUPABASE_URL" in message
+    assert "SUPABASE_SERVICE_ROLE_KEY" in message
+
+
+def test_settings_accept_bare_production_env_names(clean_env):
+    clean_env.setenv("SUPABASE_URL", "https://example.supabase.co")
+    clean_env.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key")
+    clean_env.setenv("JWT_SECRET", "test-jwt-secret")
+    clean_env.setenv("GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
+    clean_env.setenv("GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON", "/srv/secrets/drive.json")
+    clean_env.setenv("GOOGLE_DRIVE_FOLDER_ID", "test-folder-id")
+
+    config = Settings()
+    assert config.supabase_url == "https://example.supabase.co"
+    assert config.supabase_service_key == "test-service-role-key"
+    assert config.supabase_service_role_key == "test-service-role-key"
+    assert config.jwt_secret == "test-jwt-secret"
+    assert config.google_client_id == "test-client-id.apps.googleusercontent.com"
+    assert config.google_drive_service_account_json == "/srv/secrets/drive.json"
+    assert config.google_drive_folder_id == "test-folder-id"
+
+
+def test_settings_keep_qb_prefixed_env_names(clean_env):
+    clean_env.setenv("QB_SUPABASE_URL", "https://legacy.supabase.co")
+    clean_env.setenv("QB_SUPABASE_SERVICE_KEY", "legacy-key")
+    clean_env.setenv("QB_JWT_SECRET", "legacy-secret")
+
+    config = Settings()
+    assert config.supabase_url == "https://legacy.supabase.co"
+    assert config.supabase_service_key == "legacy-key"
+    assert config.jwt_secret == "legacy-secret"
+
+
+def test_production_client_factory_rejects_missing_credentials(clean_env):
+    from app.supabase_client import get_production_client
+
+    # demo=True bypasses Settings' production validator so we can exercise the
+    # factory guard itself with an empty configuration.
+    config = Settings(demo_mode=True)
+    with pytest.raises(RuntimeError) as exc:
+        get_production_client(config)
+    assert "SUPABASE_URL" in str(exc.value)
+    assert "SUPABASE_SERVICE_ROLE_KEY" in str(exc.value)
+
+
+def test_production_client_factory_uses_url_and_service_role_key(clean_env):
+    from app import supabase_client
+
+    config = Settings(
+        demo_mode=True,
+        supabase_url="https://example.supabase.co",
+        supabase_service_key="test-service-role-key",
+    )
+    sentinel = object()
+    calls = []
+
+    def fake_create_client(url, key):
+        calls.append((url, key))
+        return sentinel
+
+    clean_env.setattr(supabase_client, "create_client", fake_create_client)
+    assert supabase_client.get_production_client(config) is sentinel
+    assert calls == [("https://example.supabase.co", "test-service-role-key")]
+
+
+def test_get_client_keeps_name_and_uses_production_factory(clean_env):
+    from app import db
+
+    calls = []
+
+    def fake_table(name):
+        calls.append(name)
+        return object()
+
+    sentinel = SimpleNamespace(table=fake_table)
+    clean_env.setattr(
+        db,
+        "settings",
+        SimpleNamespace(
+            demo_mode=False,
+            supabase_url="https://example.supabase.co",
+            supabase_service_key="test-service-role-key",
+        ),
+    )
+    clean_env.setattr(db, "get_production_client", lambda: sentinel)
+
+    client = db.get_client()
+    assert client.__class__.__name__ == "ClientProxy"
+    assert getattr(client, "_client") is sentinel
+    assert client.table("teams") is not None
+    assert calls == ["teams"]
+
+
+def test_final_migration_declares_every_app_table_and_attachments_columns():
+    sql = (MIGRATIONS / "0003_production.sql").read_text(encoding="utf-8").lower()
+    required = {
+        "users",
+        "teams",
+        "memberships",
+        "categories",
+        "gigs",
+        "gig_groups",
+        "group_members",
+        "versions",
+        "comments",
+        "reviews",
+        "points_ledger",
+        "attachments",
+    }
+    declared = set(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", sql))
+    assert required <= declared, required - declared
+
+    block = re.search(
+        r"create\s+table\s+if\s+not\s+exists\s+public\.attachments\s*\((.*?)\n\s*\);",
+        sql,
+        re.S,
+    )
+    assert block is not None
+    columns = {line.strip().split()[0] for line in block.group(1).splitlines() if line.strip()}
+    assert columns == {
+        "id",
+        "token",
+        "team_id",
+        "uploader_id",
+        "name",
+        "mime_type",
+        "storage_path",
+        "created_at",
+    }
+    assert "unique" in block.group(1)
+
+
+def test_final_migration_has_fks_indexes_and_rls_on_all_app_tables():
+    sql = (MIGRATIONS / "0003_production.sql").read_text(encoding="utf-8").lower()
+    declared = set(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", sql))
+    rls = set(re.findall(r"alter\s+table\s+public\.(\w+)\s+enable\s+row\s+level\s+security", sql))
+    assert declared <= rls, declared - rls
+    assert "references public.teams(id)" in sql
+    assert "references public.users(id)" in sql
+    for column in ("team_id", "gig_id", "group_id", "user_id", "token"):
+        assert re.search(rf"create\s+index\s+if\s+not\s+exists\s+\w+_?\w*\s+on\s+public\.\w+\s*\([^)]*\b{column}\b", sql), column
+
+
+def test_final_migration_covers_service_table_names():
+    sql = (MIGRATIONS / "0003_production.sql").read_text(encoding="utf-8")
+    declared = set(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", sql.lower()))
+    used = set()
+    for path in (BACKEND / "app").rglob("*.py"):
+        used.update(re.findall(r'\.table\(["\'](\w+)["\']\)', path.read_text(encoding="utf-8")))
+    # demo_tokens is the offline-login-only table; production auth removes it.
+    production_tables = used - {"demo_tokens"}
+    assert production_tables <= declared, production_tables - declared
