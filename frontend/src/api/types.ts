@@ -83,7 +83,13 @@ export type GigIn = {
   open_gig?: boolean
 }
 
-export type VersionIn = { note: string; links?: string[] }
+/** Opaque attachment contract from POST /api/attachments — no storage ids. */
+export type AttachmentOut = { token: string; name: string; mime_type: string; url: string }
+
+/** What the picker hands back for a single version submission. */
+export type AttachmentDraft = { links: string[]; attachments: AttachmentOut[] }
+
+export type VersionIn = { note: string; links?: string[]; body?: string; attachments?: string[] }
 export type CommentIn = { body: string }
 export type ReviewIn = { comment: string }
 
@@ -98,6 +104,7 @@ export type VersionOut = {
   links?: string[]
   author_id?: string
   created_at?: string
+  attachments?: AttachmentOut[]
 }
 
 export type GroupMemberOut = {
@@ -140,6 +147,7 @@ export type GigOut = {
   creator_id?: string
   note?: string
   links?: string[]
+  attachments?: AttachmentOut[]
   created_at?: string
   updated_at?: string
 }
@@ -162,6 +170,7 @@ export type ShowcaseEntry = {
   contributors?: Array<string | GroupMemberOut>
   recipients?: Array<string | GroupMemberOut>
   links?: string[]
+  attachments?: AttachmentOut[]
   approved_at?: string
   submitted_at?: string
 }

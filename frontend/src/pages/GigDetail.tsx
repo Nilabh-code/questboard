@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import type { CommentOut, GigOut, GroupOut, VersionOut } from '../api/types'
+import type { AttachmentDraft, CategoryOut, CommentOut, GigOut, GroupOut, VersionOut } from '../api/types'
+import AttachmentPicker, { AttachmentGallery, emptyAttachmentDraft } from '../components/AttachmentPicker'
 import { Button, Card, Field, Input, Notice, Pill } from '../components/ui'
 import { ROUTES } from '../lib/tokens'
 
@@ -21,6 +22,9 @@ export default function GigDetail() {
   const [links, setLinks] = useState('')
   const [commentDraft, setCommentDraft] = useState('')
   const [reviewComment, setReviewComment] = useState('')
+  const [draft, setDraft] = useState<AttachmentDraft>(emptyAttachmentDraft)
+  const [pickerKey, setPickerKey] = useState(0)
+  const [categories, setCategories] = useState<CategoryOut[]>([])
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -34,6 +38,7 @@ export default function GigDetail() {
   const groupPath = groupId ? `${groupsPath}/${encodeURIComponent(groupId)}` : ''
   const versionsPath = groupId ? `${groupPath}/versions` : ''
   const commentsPath = groupId ? `${groupPath}/comments` : ''
+  const categoryName = categories.find((item) => item.id === gig?.category_id)?.name ?? gig?.category_id ?? ''
 
   useEffect(() => {
     let active = true
@@ -43,6 +48,15 @@ export default function GigDetail() {
       .catch((cause) => { if (active) setError(messageOf(cause, 'The gig could not be loaded.')) })
     return () => { active = false }
   }, [gigPath])
+
+  useEffect(() => {
+    let active = true
+    if (!gig?.team_id) return () => { active = false }
+    void api<CategoryOut[]>(`/api/teams/${encodeURIComponent(gig.team_id)}/categories`)
+      .then((items) => { if (active) setCategories(Array.isArray(items) ? items : []) })
+      .catch(() => { if (active) setCategories([]) })
+    return () => { active = false }
+  }, [gig?.team_id])
 
   useEffect(() => {
     let active = true
@@ -135,15 +149,23 @@ export default function GigDetail() {
       setError('Claim the gig and write a change note before adding a version.')
       return
     }
-    const linksList = links.split('\n').map((link) => link.trim()).filter(Boolean)
+    // VersionIn persists links only, so the opaque platform path is stored
+    // there as well as the token list for the attachment-aware renderer.
+    const attachmentLinks = draft.attachments.map((attachment) => attachment.url)
+    const linksList = [...links.split('\n'), ...draft.links, ...attachmentLinks]
+      .map((link) => link.trim())
+      .filter(Boolean)
+    const tokens = draft.attachments.map((attachment) => attachment.token)
     const done = await send(
       `${groupPath}/versions`,
-      JSON.stringify({ note: note.trim(), links: linksList }),
+      JSON.stringify({ note: note.trim(), links: linksList, attachments: tokens }),
       'Version added.',
     )
     if (done) {
       setNote('')
       setLinks('')
+      setDraft(emptyAttachmentDraft())
+      setPickerKey((key) => key + 1)
       await refreshVersions()
     }
   }
@@ -237,21 +259,7 @@ export default function GigDetail() {
                       Version {version.version ?? index + 1}
                     </span>
                     <p className="mt-2 text-sm leading-relaxed">{version.note}</p>
-                    {version.links && version.links.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-4">
-                        {version.links.map((link) => (
-                          <a
-                            key={link}
-                            href={link}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-display text-xs underline underline-offset-4 hover:text-vermilion"
-                          >
-                            Open version link
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                    <AttachmentGallery attachments={version.attachments} links={version.links} />
                   </Card>
                 ))}
               </div>
@@ -279,6 +287,15 @@ export default function GigDetail() {
                       placeholder="https://example.org/demo"
                     />
                   </Field>
+                  <AttachmentPicker
+                    key={pickerKey}
+                    value={draft}
+                    onChange={setDraft}
+                    categoryId={gig.category_id}
+                    categoryName={categoryName}
+                    teamId={gig.team_id}
+                    disabled={busy || !group}
+                  />
                   <Button type="submit" variant="quiet" disabled={busy || !group}>
                     Add version
                   </Button>
