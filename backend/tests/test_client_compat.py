@@ -62,13 +62,13 @@ def test_client_proxy_normalises_real_response_shape():
 def test_active_owner_membership_cannot_be_reapproved(client):
     for user_id in ("u1", "u2"):
         client.table("users").insert(
-            {"id": user_id, "email": f"{user_id}@demo.test", "name": user_id}
+            {"id": user_id, "email": f"{user_id}@example.test", "name": user_id}
         ).execute()
     team = create_team(client, "u1", TeamIn(name="Test team"))
     owner_role = client.table("roles").select().eq("team_id", team.team_id).execute()["data"][0]
     actor = AuthUser(
         user_id="u1",
-        email="u1@demo.test",
+        email="u1@example.test",
         team_id=team.team_id,
         status="active",
         role_id=owner_role["id"],

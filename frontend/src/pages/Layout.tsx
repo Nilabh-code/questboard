@@ -21,8 +21,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { team, myRole, canManage, setTeam } = useTeam()
 
-  async function handleSignOut() {
-    await signOut().catch(() => {})
+  function handleSignOut() {
+    signOut()
     setTeam(null)
     navigate(ROUTES.login)
   }
@@ -76,7 +76,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </div>
           <button
             type="button"
-            onClick={() => { void handleSignOut() }}
+            onClick={handleSignOut}
             className="mt-8 font-display text-sm underline underline-offset-4 opacity-70 hover:text-vermilion"
           >
             Sign out

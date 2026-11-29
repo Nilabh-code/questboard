@@ -3,12 +3,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { expect, test, vi, beforeEach } from 'vitest'
 import Login from '../pages/Login'
 import { signInWithGoogle, signOut } from '../state/AuthContext'
+import { getAccessToken, getUserId, setAccessToken, setUserId } from '../lib/session'
 
 const mocks = vi.hoisted(() => ({
   googleSignIn: vi.fn(),
-  oauthSignIn: vi.fn(),
-  signOut: vi.fn().mockResolvedValue({ error: null }),
-  getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
   fetch: vi.fn(),
 }))
 
@@ -19,17 +17,7 @@ vi.mock('../lib/google', () => ({
   consumeGoogleNonce: () => 'nonce',
 }))
 
-vi.mock('../lib/supabase', () => ({
-  supabase: {
-    auth: {
-      signInWithOAuth: mocks.oauthSignIn,
-      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
-      getSession: mocks.getSession,
-      signOut: mocks.signOut,
-      exchangeCodeForSession: vi.fn(),
-    },
-  },
-}))
+// No Supabase SDK or auth state is present in the production app.
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -54,15 +42,19 @@ test('production login renders Google sign-in only', () => {
 
   fireEvent.click(screen.getByRole('button', { name: /continue with google/i }))
   expect(mocks.googleSignIn).toHaveBeenCalledTimes(1)
-  expect(mocks.oauthSignIn).not.toHaveBeenCalled()
 })
 
-test('production sign-in uses direct Google ID-token flow and sign-out is clean', async () => {
+test('production sign-in uses direct Google ID-token flow and sign-out clears the app token', () => {
   expect(signInWithGoogle()).toBeUndefined()
   expect(mocks.googleSignIn).toHaveBeenCalledTimes(1)
-  expect(mocks.oauthSignIn).not.toHaveBeenCalled()
 
-  await signOut()
-  expect(mocks.signOut).toHaveBeenCalledTimes(1)
+  setAccessToken('backend-issued-token')
+  setUserId('google-sub-123')
+  expect(getAccessToken()).toBe('backend-issued-token')
+  expect(getUserId()).toBe('google-sub-123')
+
+  signOut()
+  expect(getAccessToken()).toBeNull()
+  expect(getUserId()).toBeNull()
   expect(mocks.fetch).not.toHaveBeenCalled()
 })

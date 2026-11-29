@@ -1,7 +1,8 @@
 /** Approved work gallery and recipient certificates. No storage UI or file ids. */
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type { CertificateOut, ShowcaseEntry } from '../api/types'
+import type { AttachmentOut, CertificateOut, ShowcaseEntry } from '../api/types'
+import { AttachmentGallery } from '../components/AttachmentPicker'
 import { Button, Card, Notice, Pill } from '../components/ui'
 import { useTeam } from '../state/TeamContext'
 
@@ -16,6 +17,24 @@ function firstRecipient(entry: ShowcaseEntry): string | null {
 
 function oneCertificate(value: CertificateOut | CertificateOut[]): CertificateOut | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null
+}
+
+/** Showcase entries carry opaque attachment refs, never Drive identifiers. */
+function showcaseAttachments(entry: ShowcaseEntry): AttachmentOut[] {
+  const found: AttachmentOut[] = []
+  for (const version of entry.versions ?? []) {
+    for (const attachment of version.attachments ?? []) {
+      if (attachment?.token && attachment.url) found.push(attachment)
+    }
+  }
+  return [...(entry.attachments ?? []), ...found]
+}
+
+function showcaseLinks(entry: ShowcaseEntry): string[] {
+  return [
+    ...(entry.links ?? []),
+    ...(entry.versions ?? []).flatMap((version) => version.links ?? []),
+  ]
 }
 
 export default function Showcase() {
@@ -127,21 +146,12 @@ export default function Showcase() {
                 ? `Contributors: ${entry.contributors.length}`
                 : 'Contributors: recorded on the gig'}
             </p>
-            {entry.links && entry.links.length > 0 && (
-              <div className="mt-5 flex flex-wrap gap-4">
-                {entry.links.map((link) => (
-                  <a
-                    key={link}
-                    href={link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-display text-sm underline underline-offset-4 hover:text-vermilion"
-                  >
-                    View work
-                  </a>
-                ))}
-              </div>
-            )}
+            <AttachmentGallery
+              attachments={showcaseAttachments(entry)}
+              links={showcaseLinks(entry)}
+              linkName="View work"
+              className="mt-5 flex flex-wrap items-center gap-4"
+            />
             {firstRecipient(entry) && (
               <div className="mt-7">
                 <Button

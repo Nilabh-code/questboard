@@ -155,6 +155,8 @@ def test_student_upload_returns_only_opaque_reference(client, api, drive):
     assert row["team_id"] == TEAM_A
     assert row["uploaded_by"] == "student"
     assert row["drive_file_id"] == FILE_ID  # server-side only
+    assert "uploader_id" not in row  # router writes the union schema's uploaded_by
+    assert "storage_path" not in row
     assert drive.uploads[0]["data"] == PAYLOAD
     assert drive.uploads[0]["team_id"] == TEAM_A
 

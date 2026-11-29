@@ -207,36 +207,55 @@ create table if not exists public.certificates (
 -- ---------------------------------------------------------------------------
 -- Opaque attachment references
 --
--- ``storage_path`` is a server-side pointer only. Students receive ``token``
--- through the authenticated proxy endpoint and never read this table directly.
+-- The router writes an opaque token plus a private Drive file id; only the
+-- token and a platform proxy path ever reach the browser. ``storage_path`` is
+-- an optional server-side pointer for adapters that use one. Students never
+-- read this table directly: RLS denies anon/authenticated access.
 -- ---------------------------------------------------------------------------
 create table if not exists public.attachments (
   id uuid primary key default extensions.gen_random_uuid(),
   token text not null unique,
   team_id uuid not null references public.teams(id) on delete cascade,
-  uploader_id uuid not null references public.users(id) on delete restrict,
+  uploaded_by uuid not null references public.users(id) on delete restrict,
+  drive_file_id text not null,
   name text not null,
   mime_type text not null default 'application/octet-stream',
-  storage_path text not null,
+  size integer not null default 0,
+  storage_path text,
   created_at timestamptz not null default now()
 );
 
 -- Confirm the columns the production services actually write. Phase-2 SQL
--- predates a few service fields; these additions are no-ops when 0001/0002
--- already contain them, and keep a fresh database aligned with the services.
+-- predates these fields; the additions are no-ops when 0001/0002 already
+-- contain them, and keep a fresh database aligned with the service.
 alter table public.gig_groups add column if not exists lead_id text;
 alter table public.gig_groups add column if not exists name text not null default '';
 alter table public.gig_groups add column if not exists approved_at timestamptz;
 alter table public.group_members add column if not exists role text not null default 'member';
 alter table public.comments add column if not exists user_id text;
 alter table public.certificates add column if not exists created_at timestamptz not null default now();
+
 alter table public.attachments add column if not exists token text not null unique;
 alter table public.attachments add column if not exists team_id uuid not null references public.teams(id) on delete cascade;
-alter table public.attachments add column if not exists uploader_id uuid not null references public.users(id) on delete restrict;
-alter table public.attachments add column if not exists name text not null;
+alter table public.attachments add column if not exists uploaded_by uuid references public.users(id) on delete restrict;
+alter table public.attachments add column if not exists drive_file_id text not null default '';
+alter table public.attachments add column if not exists name text not null default 'attachment';
 alter table public.attachments add column if not exists mime_type text not null default 'application/octet-stream';
-alter table public.attachments add column if not exists storage_path text not null;
+alter table public.attachments add column if not exists size integer not null default 0;
+alter table public.attachments add column if not exists storage_path text;
 alter table public.attachments add column if not exists created_at timestamptz not null default now();
+
+-- Legacy rows that carried the old uploader_id name keep their uploader.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'attachments'
+      and column_name = 'uploader_id'
+  ) then
+    execute 'update public.attachments set uploaded_by = uploader_id where uploaded_by is null';
+  end if;
+end $$;
 
 -- approve_group() writes status 'approved'; phase-2's check omitted it.
 do $$
@@ -288,6 +307,7 @@ create index if not exists idx_certificates_team_id on public.certificates (team
 create index if not exists idx_certificates_user_id on public.certificates (user_id);
 create index if not exists idx_certificates_gig_id on public.certificates (gig_id);
 create index if not exists idx_attachments_token on public.attachments (token);
+create unique index if not exists attachments_token_unique on public.attachments (token);
 create index if not exists idx_attachments_team_id on public.attachments (team_id);
 create index if not exists idx_attachments_user_id on public.attachments (uploader_id);
 

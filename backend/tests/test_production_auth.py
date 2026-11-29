@@ -30,7 +30,6 @@ USER_ID = "google_sub-123"
 
 def _settings() -> SimpleNamespace:
     return SimpleNamespace(
-        demo_mode=False,
         jwt_secret=SECRET,
         supabase_url="https://example.supabase.co",
         supabase_service_key="server-side-only-key",
@@ -72,11 +71,11 @@ def _app(client) -> TestClient:
 
 
 def test_demo_login_endpoint_is_absent_in_production(client):
-    app = TestClient(create_app(override_settings=_settings(), override_client=client))
-
-    paths = {getattr(route, "path", "") for route in app.app.routes}
+    app = create_app(override_settings=_settings(), override_client=client)
+    paths = set(app.openapi()["paths"])
+    api = TestClient(app)
     assert "/api/auth/login" not in paths
-    response = app.post(
+    response = api.post(
         "/api/auth/login", json={"user_id": "demo-admin", "password": "demo1234"}
     )
     assert response.status_code == 404

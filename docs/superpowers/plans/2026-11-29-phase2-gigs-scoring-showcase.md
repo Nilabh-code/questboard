@@ -133,7 +133,7 @@
 - [ ] **Step 3:** Add all new TypeScript types and route constants. Use `api()` from `src/api/client.ts` only — never hardcode `/api`, so Funnel subpaths keep working.
 - [ ] **Step 4:** Build the four pages with the existing `Card`, `Button`, `Field`, `Pill`, `Notice` components and the light/dark CSS variables. Showcase includes a printable certificate view per recipient using the certificates endpoint. No Drive copy, no file IDs.
 - [ ] **Step 5:** Add nav links in `Layout.tsx` and routes in `App.tsx` inside `withLayout`.
-- [ ] **Step 6:** Run `npm run check && npm test -- --run && VITE_DEMO_MODE=true npm run build`; expect PASS.
+- [ ] **Step 6:** Run `npm run check && npm test -- --run && VITE_GOOGLE_CLIENT_ID=dummy.apps.googleusercontent.com npm run build`; expect PASS.
 - [ ] **Step 7:** Commit.
 
 ### Task 5: Integration, seed data, deploy, and visual QA

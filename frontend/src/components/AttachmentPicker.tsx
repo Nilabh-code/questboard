@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { AttachmentDraft, AttachmentOut } from '../api/types'
 import { withBase } from '../lib/basePath'
-import { getDemoToken, isDemoMode } from '../lib/demo'
+import { getAccessToken } from '../lib/session'
 import { Button, Field, Input, Notice } from './ui'
 
 export type { AttachmentDraft, AttachmentOut } from '../api/types'
@@ -71,15 +71,8 @@ function mediaUrl(path: string): string {
   return baseUrl ? `${baseUrl}${path}` : withBase(path)
 }
 
-async function bearerToken(): Promise<string | undefined> {
-  if (isDemoMode()) return getDemoToken() ?? undefined
-  try {
-    const { supabase } = await import('../lib/supabase')
-    const { data } = await supabase.auth.getSession()
-    return data.session?.access_token ?? undefined
-  } catch {
-    return undefined
-  }
+function bearerToken(): string | undefined {
+  return getAccessToken() ?? undefined
 }
 
 function messageOf(cause: unknown, fallback: string): string {
@@ -215,7 +208,7 @@ async function uploadOne(file: File, teamId?: string): Promise<AttachmentOut> {
   form.append('file', file, file.name)
   if (teamId) form.append('team_id', teamId)
   const headers = new Headers()
-  const token = await bearerToken()
+  const token = bearerToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const baseUrl = String(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
   const endpoint = baseUrl ? `${baseUrl}/api/attachments` : withBase('/api/attachments')
@@ -335,7 +328,7 @@ export default function AttachmentPicker({
           </Field>
         )}
 
-        <Field label="Add a link" htmlFor="attachment-link" hint="A demo, video, photo or screenshot link — one link per add.">
+        <Field label="Add a link" htmlFor="attachment-link" hint="A link to your work, video, photo or screenshot — one link per add.">
           <Input
             id="attachment-link"
             type="url"
@@ -343,7 +336,7 @@ export default function AttachmentPicker({
             value={linkText}
             disabled={disabled}
             onChange={(event) => changeLink(event.target.value)}
-            placeholder="https://example.org/demo"
+            placeholder="https://example.org/example"
           />
         </Field>
         <Button
@@ -395,7 +388,7 @@ export default function AttachmentPicker({
               className={fileControlClass}
             />
           </Field>
-          <Field label="Add a video" htmlFor="attachment-video" hint="A recorded demo.">
+          <Field label="Add a video" htmlFor="attachment-video" hint="A recorded walkthrough.">
             <input
               id="attachment-video"
               type="file"

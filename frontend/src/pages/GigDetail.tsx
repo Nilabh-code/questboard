@@ -284,7 +284,7 @@ export default function GigDetail() {
                       value={links}
                       onChange={(event) => setLinks(event.target.value)}
                       className="w-full border border-ink bg-paper px-4 py-3 font-body text-sm focus:border-vermilion focus:outline-none"
-                      placeholder="https://example.org/demo"
+                      placeholder="https://example.org/example"
                     />
                   </Field>
                   <AttachmentPicker

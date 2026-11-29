@@ -1,17 +1,14 @@
-"""Supabase / demo client selection.
+"""Supabase service-role client selection.
 
-Demo mode returns the file-backed SQLite client (no HTTP, no Drive). Production
-wraps the real Supabase client so every query result supports both the
-``result["data"]`` convention used by the services and supabase-py's
-``result.data`` APIResponse shape.
+Production wraps the real Supabase client so every query result supports both
+the ``result["data"]`` convention used by the services and supabase-py's
+``result.data`` APIResponse shape. There is no file-backed fallback.
 """
 
 from typing import Any
 
-from supabase import Client, create_client  # create_client stays patchable for offline tests
+from supabase import Client
 
-from .config import settings
-from .demo_store import DemoStore
 from .supabase_client import get_production_client
 
 
@@ -71,13 +68,10 @@ class ClientProxy:
         return getattr(self._client, name)
 
 
-def get_client() -> Client | DemoStore | ClientProxy:
-    """Offline-test SQLite, or the real service-role Supabase client.
+def get_client() -> ClientProxy:
+    """Return the real service-role Supabase client behind a result-shape proxy.
 
-    Production has no demo/fallback path: ``get_production_client()`` raises on
-    missing credentials. The ClientProxy keeps result shapes compatible with
-    the existing ``result["data"]`` service convention.
+    ``get_production_client()`` raises on missing credentials, so there is no
+    silent fallback path and no caller can accidentally get an anon client.
     """
-    if settings.demo_mode:
-        return DemoStore(settings.demo_db_path)
     return ClientProxy(get_production_client())

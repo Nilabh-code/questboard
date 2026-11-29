@@ -27,8 +27,6 @@ CREDENTIAL_ENV = (
     "SUPABASE_SERVICE_KEY",
     "QB_JWT_SECRET",
     "JWT_SECRET",
-    "QB_DEMO_MODE",
-    "DEMO_MODE",
 )
 
 
@@ -41,7 +39,7 @@ def clean_env(monkeypatch):
 
 def test_settings_fail_without_supabase_url_and_service_role_key(clean_env):
     with pytest.raises(ValidationError) as exc:
-        Settings(demo_mode=False)
+        Settings()
     message = str(exc.value)
     assert "SUPABASE_URL" in message
     assert "SUPABASE_SERVICE_ROLE_KEY" in message
@@ -79,9 +77,8 @@ def test_settings_keep_qb_prefixed_env_names(clean_env):
 def test_production_client_factory_rejects_missing_credentials(clean_env):
     from app.supabase_client import get_production_client
 
-    # demo=True bypasses Settings' production validator so we can exercise the
-    # factory guard itself with an empty configuration.
-    config = Settings(demo_mode=True)
+    # A plain namespace exercises the factory guard with an empty configuration.
+    config = SimpleNamespace()
     with pytest.raises(RuntimeError) as exc:
         get_production_client(config)
     assert "SUPABASE_URL" in str(exc.value)
@@ -91,8 +88,7 @@ def test_production_client_factory_rejects_missing_credentials(clean_env):
 def test_production_client_factory_uses_url_and_service_role_key(clean_env):
     from app import supabase_client
 
-    config = Settings(
-        demo_mode=True,
+    config = SimpleNamespace(
         supabase_url="https://example.supabase.co",
         supabase_service_key="test-service-role-key",
     )
@@ -118,15 +114,6 @@ def test_get_client_keeps_name_and_uses_production_factory(clean_env):
         return object()
 
     sentinel = SimpleNamespace(table=fake_table)
-    clean_env.setattr(
-        db,
-        "settings",
-        SimpleNamespace(
-            demo_mode=False,
-            supabase_url="https://example.supabase.co",
-            supabase_service_key="test-service-role-key",
-        ),
-    )
     clean_env.setattr(db, "get_production_client", lambda: sentinel)
 
     client = db.get_client()
@@ -166,13 +153,41 @@ def test_final_migration_declares_every_app_table_and_attachments_columns():
         "id",
         "token",
         "team_id",
-        "uploader_id",
+        "uploaded_by",
+        "drive_file_id",
         "name",
         "mime_type",
+        "size",
         "storage_path",
         "created_at",
     }
     assert "unique" in block.group(1)
+
+    # Upgrades from 0001/0002 get the same columns via idempotent additions.
+    for column, definition in (
+        ("token", "text not null unique"),
+        ("team_id", "uuid not null references public.teams(id) on delete cascade"),
+        ("uploaded_by", "uuid references public.users(id) on delete restrict"),
+        ("drive_file_id", "text not null default ''"),
+        ("name", "text not null default 'attachment'"),
+        ("mime_type", "text not null default 'application/octet-stream'"),
+        ("size", "integer not null default 0"),
+        ("storage_path", "text"),
+        ("created_at", "timestamptz not null default now()"),
+    ):
+        assert (
+            f"alter table public.attachments add column if not exists {column} {definition};"
+            in sql
+        ), column
+
+    assert re.search(
+        r"create\s+unique\s+index\s+if\s+not\s+exists\s+attachments_token_unique\s+"
+        r"on\s+public\.attachments\s*\(\s*token\s*\)",
+        sql,
+    )
+    assert "drop policy if exists attachments_no_direct_access" in sql
+    assert "create policy attachments_no_direct_access" in sql
+    assert "using (false) with check (false)" in sql
 
 
 def test_final_migration_has_fks_indexes_and_rls_on_all_app_tables():
@@ -192,6 +207,40 @@ def test_final_migration_covers_service_table_names():
     used = set()
     for path in (BACKEND / "app").rglob("*.py"):
         used.update(re.findall(r'\.table\(["\'](\w+)["\']\)', path.read_text(encoding="utf-8")))
-    # demo_tokens is the offline-login-only table; production auth removes it.
-    production_tables = used - {"demo_tokens"}
-    assert production_tables <= declared, production_tables - declared
+    assert used <= declared, used - declared
+
+
+def test_settings_have_no_offline_fallback(clean_env):
+    import importlib.util
+
+    from app import db
+
+    assert not hasattr(Settings, "model_fields") or (
+        "demo_mode" not in Settings.model_fields
+        and "demo_db_path" not in Settings.model_fields
+    )
+    assert not hasattr(db, "DemoStore")
+    assert importlib.util.find_spec("app.demo_store") is None
+    assert importlib.util.find_spec("app.auth_demo") is None
+
+
+def test_production_app_mounts_every_api_router(client):
+    from app.config import Settings
+    from app.main import create_app
+
+    app = create_app(override_settings=Settings(), override_client=client)
+    paths = set(app.openapi()["paths"])
+    for expected in (
+        "/api/health",
+        "/api/auth/google",
+        "/api/attachments",
+        "/api/teams",
+        "/api/teams/mine",
+        "/api/teams/{team_id}/roles",
+        "/api/teams/{team_id}/categories",
+        "/api/gigs",
+        "/api/leaderboard",
+        "/api/showcase",
+    ):
+        assert expected in paths, expected
+    assert "/api/auth/login" not in paths
