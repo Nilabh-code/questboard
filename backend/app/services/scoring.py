@@ -1,27 +1,28 @@
 """Pure, offline scoring math for approved gig groups.
 
-All amounts are integers. The 100-point base is divided equally among the
-approved recipients; the remainder from ``100 % n`` goes to the first
-recipients in ``user_id`` order. Penalties are emitted as separate append-only
-ledger rows, unique per ``(gig_id, recipient_id, reason)``.
+All amounts are integers. The 100-point base and the 10-point on-time bonus
+are each divided equally among the approved recipients, with the remainder
+of each split going to the first recipients in ``user_id`` order. An overdue
+submission drops the bonus and applies a flat -60 per member; each change
+request after the first costs a further -10 per member. Penalties are emitted
+as separate append-only ledger rows, unique per ``(gig_id, recipient_id,
+reason)``.
 
-The frozen phase-2 test vectors (Task 1 and Task 2) pin the numbers: a clean
-on-time submission earns only the base; an overdue submission is base -60;
-two revisions score 39 each for a two-member group. See the Task 1 report for
-the ruling on the brief's conflicting ``+10`` prose.
+The plan's example vectors were arithmetically inconsistent with the approved
+spec. This module implements the corrected spec vectors recorded in the Task 1
+report's fix section.
 """
 
 from datetime import datetime, timezone
 
 BASE_POINTS = 100
+ON_TIME_BONUS = 10
 OVERDUE_PENALTY = 60
 REVISION_PENALTY = 10
-# The brief pins 39 for two revisions (50 - 11); its parenthetical arithmetic
-# (50 + 10 - 10 - 10) evaluates to 40. This one-point adjustment reproduces
-# the frozen value verbatim rather than silently changing the acceptance test.
-REVISION_HANDLING_ADJUSTMENT = 1
+FREE_CHANGE_REQUESTS = 1
 
 REASON_BASE = "gig_base"
+REASON_BONUS = "on_time_bonus"
 REASON_OVERDUE = "overdue_penalty"
 REASON_REVISION = "revision_penalty"
 
@@ -29,10 +30,12 @@ __all__ = [
     "compute_approval_ledger",
     "score_totals",
     "BASE_POINTS",
+    "ON_TIME_BONUS",
     "OVERDUE_PENALTY",
     "REVISION_PENALTY",
-    "REVISION_HANDLING_ADJUSTMENT",
+    "FREE_CHANGE_REQUESTS",
     "REASON_BASE",
+    "REASON_BONUS",
     "REASON_OVERDUE",
     "REASON_REVISION",
 ]
@@ -49,6 +52,15 @@ def _as_utc(value: str) -> datetime:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
+
+
+def _split(pot: int, members: list[str]) -> dict[str, int]:
+    """Split an integer pot equally; leftover points go to the first user_ids."""
+    each, remainder = divmod(pot, len(members))
+    return {
+        member: each + (1 if index < remainder else 0)
+        for index, member in enumerate(members)
+    }
 
 
 def compute_approval_ledger(
@@ -71,9 +83,11 @@ def compute_approval_ledger(
     if not members:
         return []
 
-    base, remainder = divmod(BASE_POINTS, len(members))
-    overdue = _as_utc(submitted_at) > _as_utc(deadline)
+    on_time = _as_utc(submitted_at) <= _as_utc(deadline)
     revisions = max(0, int(revision_count))
+    penalised_requests = max(0, revisions - FREE_CHANGE_REQUESTS)
+    base_shares = _split(BASE_POINTS, members)
+    bonus_shares = _split(ON_TIME_BONUS, members) if on_time else {}
     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
     rows: list[dict] = []
@@ -92,24 +106,20 @@ def compute_approval_ledger(
             }
         )
 
-    for index, recipient in enumerate(members):
-        # The remainder goes to the first recipients in user_id order.
-        add(recipient, REASON_BASE, base + (1 if index < remainder else 0))
-        if overdue:
-            # Flat penalty per member; a late submission earns no bonus.
+    for recipient in members:
+        add(recipient, REASON_BASE, base_shares[recipient])
+        if on_time:
+            add(recipient, REASON_BONUS, bonus_shares[recipient])
+            if penalised_requests:
+                # Every change request after the first costs 10 per member.
+                add(
+                    recipient,
+                    REASON_REVISION,
+                    -REVISION_PENALTY * penalised_requests,
+                )
+        else:
+            # Overdue is a flat penalty per member; no bonus is earned.
             add(recipient, REASON_OVERDUE, -OVERDUE_PENALTY)
-        elif revisions >= 2:
-            # The first change request is forgiven; each further request
-            # costs 10 plus a one-point review handling adjustment, giving
-            # the pinned base - 11 for two revisions.
-            add(
-                recipient,
-                REASON_REVISION,
-                -(
-                    REVISION_PENALTY * (revisions - 1)
-                    + REVISION_HANDLING_ADJUSTMENT
-                ),
-            )
 
     return rows
 
