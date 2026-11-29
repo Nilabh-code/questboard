@@ -2,27 +2,14 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
-import { clearDemoToken, isDemoMode } from '../lib/demo'
-import { clearDemoUserId } from '../lib/session'
-import { ROUTES } from '../lib/tokens'
+import { signInWithGoogleNow } from '../lib/google'
 
-function callbackUrl(): string | undefined {
-  if (typeof window === 'undefined') return undefined
-  return new URL(ROUTES.callback, window.location.origin).toString()
-}
-
-export function signInWithGoogle() {
-  return supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: callbackUrl() },
-  })
+/** Google sign-in uses the direct ID-token flow verified by our own backend. */
+export function signInWithGoogle(): void {
+  signInWithGoogleNow()
 }
 
 export function signOut() {
-  if (isDemoMode()) {
-    clearDemoToken()
-    clearDemoUserId()
-  }
   return supabase.auth.signOut()
 }
 
