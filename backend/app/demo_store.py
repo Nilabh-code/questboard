@@ -28,6 +28,14 @@ TABLES = (
     "join_codes",
     "activity",
     "demo_tokens",
+    "gigs",
+    "gig_groups",
+    "group_members",
+    "versions",
+    "comments",
+    "reviews",
+    "points_ledger",
+    "certificates",
 )
 
 # Intentionally fake demo password. This is NOT a real credential or secret;
