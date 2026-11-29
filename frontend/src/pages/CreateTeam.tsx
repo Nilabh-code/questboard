@@ -80,10 +80,10 @@ export default function CreateTeam() {
 
   async function startConnect(newTeamId: string): Promise<string | null> {
     try {
-      const connection = await api<DriveConnectOut>('/api/drive/connect', {
-        method: 'POST',
-        body: JSON.stringify({ team_id: newTeamId }),
-      })
+      const connection = await api<DriveConnectOut>(
+        `/api/teams/${encodeURIComponent(newTeamId)}/drive/connect`,
+        { method: 'POST' },
+      )
       return connection.authorize_url ?? null
     } catch {
       setDriveError('Google Drive could not be connected. You can reconnect later.')

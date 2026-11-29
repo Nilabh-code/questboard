@@ -53,10 +53,10 @@ export default function Admin() {
     setBusy(true)
     setError(null)
     try {
-      const result = await api<DriveConnectOut>('/api/drive/connect', {
-        method: 'POST',
-        body: JSON.stringify({ team_id: teamId }),
-      })
+      const result = await api<DriveConnectOut>(
+        `/api/teams/${encodeURIComponent(teamId)}/drive/connect`,
+        { method: 'POST' },
+      )
       if (result.authorize_url) navigateToExternal(result.authorize_url)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The Drive reconnect could not start.')

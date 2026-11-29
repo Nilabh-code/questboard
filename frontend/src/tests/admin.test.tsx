@@ -62,7 +62,7 @@ test('admin Drive panel shows only coarse connected status', async () => {
 test('admin Drive panel reconnects with the new team-scoped connect call', async () => {
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (path === '/api/drive/status') return Promise.resolve({ connected: false, status: 'reconnect' })
-    if (path === '/api/drive/connect' && options?.method === 'POST') {
+    if (path === '/api/teams/t1/drive/connect' && options?.method === 'POST') {
       return Promise.resolve({ authorize_url: connectUrl })
     }
     return Promise.resolve([])
@@ -72,10 +72,12 @@ test('admin Drive panel reconnects with the new team-scoped connect call', async
   await act(async () => {
     fireEvent.click(reconnect)
   })
-  expect(apiMock).toHaveBeenCalledWith('/api/drive/connect', {
-    method: 'POST',
-    body: JSON.stringify({ team_id: 't1' }),
-  })
+  const connect = apiMock.mock.calls.find(([path, options]) =>
+    path === '/api/teams/t1/drive/connect' && options?.method === 'POST',
+  )
+  expect(connect?.[1]).toEqual({ method: 'POST' })
+  expect(connect?.[1]?.body).toBeUndefined()
+  expect(apiMock.mock.calls.some(([path]) => path === '/api/drive/connect')).toBe(false)
   expect(assignMock).toHaveBeenCalledWith(connectUrl)
 })
 

@@ -332,7 +332,7 @@ test('create team posts the exact Drive client keys and starts consent', async (
     if (path === '/api/teams' && options?.method === 'POST') {
       return Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234' })
     }
-    if (path === '/api/drive/connect' && options?.method === 'POST') {
+    if (path === '/api/teams/t1/drive/connect' && options?.method === 'POST') {
       return Promise.resolve({ authorize_url: authorizeUrl })
     }
     return Promise.resolve([])
@@ -364,10 +364,12 @@ test('create team posts the exact Drive client keys and starts consent', async (
   })
   expect(String(create?.[1]?.body)).not.toContain('drive_folder_id')
   await waitFor(() => expect(assignMock).toHaveBeenCalledWith(authorizeUrl))
-  expect(apiMock).toHaveBeenCalledWith('/api/drive/connect', {
-    method: 'POST',
-    body: JSON.stringify({ team_id: 't1' }),
-  })
+  const connect = apiMock.mock.calls.find(([path, options]) =>
+    path === '/api/teams/t1/drive/connect' && options?.method === 'POST',
+  )
+  expect(connect?.[1]).toEqual({ method: 'POST' })
+  expect(connect?.[1]?.body).toBeUndefined()
+  expect(apiMock.mock.calls.some(([path]) => path === '/api/drive/connect')).toBe(false)
   expect(screen.queryByLabelText(/client secret/i)).toBeNull()
   expect(document.body.innerHTML).not.toContain(clientSecretValue)
   expect(document.body.innerHTML).not.toContain(clientIdValue)
@@ -390,6 +392,7 @@ test('create team uses the authorize_url from creation without a second connect 
     fireEvent.click(screen.getByRole('button', { name: /create team & connect drive/i }))
   })
   await waitFor(() => expect(assignMock).toHaveBeenCalledWith(authorizeUrl))
+  expect(apiMock.mock.calls.some(([path]) => path === '/api/teams/t1/drive/connect')).toBe(false)
   expect(apiMock.mock.calls.some(([path]) => path === '/api/drive/connect')).toBe(false)
   expect(document.body.innerHTML).not.toContain(clientSecretValue)
 })
