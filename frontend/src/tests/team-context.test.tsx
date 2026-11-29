@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { setAccessToken, clearAccessToken } from '../lib/session'
 import { TeamProvider, useTeam } from '../state/TeamContext'
@@ -80,7 +80,7 @@ test('permissions endpoint grants capability flags and the role chip', async () 
     render(<TeamProvider><Probe /></TeamProvider>)
     expect(await screen.findByText('Riverbend Debate')).toBeTruthy()
     expect(screen.getByTestId('flags').textContent).toBe('true,true,true,true')
-    expect(screen.getByTestId('role').textContent).toBe('Owner')
+    await waitFor(() => expect(screen.getByTestId('role').textContent).toBe('Owner'))
     expect(screen.getByTestId('code').textContent).toBe('ABC-1234')
     expect(apiMock).toHaveBeenCalledWith('/api/me/permissions')
     expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/members'))).toBe(false)

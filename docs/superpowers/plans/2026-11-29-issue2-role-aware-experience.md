@@ -64,7 +64,7 @@ Own files: `docs/VOLUNTEER_GUIDE.md`, `docs/GOOGLE_DRIVE_SETUP.md`, `README.md`.
 
 Implement:
 - Write a short volunteer guide in Questboard vocabulary: join with code, wait for approval, claim a gig, add versions, comment, read the guide, see badges/certificates; what volunteers cannot do.
-- Write Google Drive setup: Google Cloud OAuth client, both authorized redirect URIs (`https://pi.tailcb8887.ts.net:10000/questboard/api/drive/callback`, `http://192.168.1.81:8500/api/drive/callback`), test users for unverified consent screen, full Drive scope reason, per-team folder/connect flow, reconnect on stale credentials, and secret regeneration. Never include real secrets.
+- Write Google Drive setup: Google Cloud OAuth client, both authorized redirect URIs (`https://pi.tailcb8887.ts.net:10000/questboard/api/drive/oauth/callback`, `http://192.168.1.81:8500/api/drive/oauth/callback`), test users for unverified consent screen, full Drive scope reason, per-team folder/connect flow, reconnect on stale credentials, and secret regeneration. Never include real secrets.
 - Update README with the new volunteer nav, guide route, and per-team Drive creation field.
 - Commit once on branch `issue2/docs`. Write `ISSUE2_DOCS_REPORT.md` in repo root.
 

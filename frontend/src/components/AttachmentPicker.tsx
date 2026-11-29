@@ -220,6 +220,9 @@ async function uploadOne(file: File, teamId?: string): Promise<AttachmentOut> {
   } catch {
     payload = null
   }
+  if (response.status === 409) {
+    throw new Error('Google Drive is not connected. Reconnect it in team settings before uploading.')
+  }
   if (!response.ok) throw new Error(`Upload failed (${response.status}).`)
   if (!payload || typeof payload !== 'object') throw new Error('The upload returned no attachment.')
   const record = payload as Record<string, unknown>

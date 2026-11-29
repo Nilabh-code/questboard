@@ -241,3 +241,17 @@ test('showcase gallery reuses the same opaque media renderer', () => {
   expect(getAccessToken()).toBe('app-token')
   expect(window.localStorage.getItem('questboard.demo.access_token')).toBeNull()
 })
+
+test('stale Drive credentials show a reconnect message instead of a generic error', async () => {
+  await loaded()
+  fetchMock.mockImplementation(async () => ({
+    ok: false,
+    status: 409,
+    text: async () => JSON.stringify({ detail: 'Team Drive is not connected' }),
+  }))
+  const input = screen.getByLabelText(/add a file/i) as HTMLInputElement
+  await act(async () => {
+    fireEvent.change(input, { target: { files: [new File(['x'], 'stale.pdf', { type: 'application/pdf' })] } })
+  })
+  expect(await screen.findByText(/reconnect it in team settings/i)).toBeTruthy()
+})

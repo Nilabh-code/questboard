@@ -46,9 +46,10 @@ stored; no Drive link, ID or token is ever shown to volunteers. See
 URIs, test users, scope, reconnect and secret-rotation details.
 
 > **Issue #2 status:** these role-aware, guide and per-team Drive changes are
-> code-only on their feature branches. The `0004_issue2_drive_guide.sql`
-> migration has **not** been applied to Supabase and these changes have **not**
-> been deployed. The URLs below reflect the earlier production build.
+> merged into `main`. The `0004_issue2_drive_guide.sql` migration **has** been
+> applied and schema-verified in the dedicated Supabase project, but the code
+> has **not** been deployed to the Pi. The URLs below reflect the earlier
+> deployed build.
 
 ## Live
 

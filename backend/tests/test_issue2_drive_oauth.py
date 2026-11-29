@@ -432,7 +432,30 @@ def test_upload_is_blocked_when_team_has_no_connected_drive(app, seeded, monkeyp
         files={"file": ("a.pdf", PAYLOAD, "application/pdf")},
     )
     assert response.status_code == 409
+    assert "reconnect" in response.json()["detail"].lower()
     assert seeded.table("attachments").select("*").execute()["data"] == []
+
+
+def test_stale_encrypted_token_shows_reconnect_error(app, seeded, monkeypatch):
+    seeded.table("teams").update({"drive_folder_id": FOLDER}).eq("id", TEAM).execute()
+    seeded.table("team_drive_connections").insert(
+        {
+            "team_id": TEAM,
+            "encrypted_refresh_token": "not-a-valid-fernet-token",
+            "scope": SCOPE,
+            "connected_by": USER,
+            "email": "owner@example.com",
+        }
+    ).execute()
+    drive = NoCallDrive()
+    monkeypatch.setattr(attachments_module, "get_drive", lambda: drive)
+    response = TestClient(app).post(
+        "/api/attachments",
+        headers=_headers(USER),
+        files={"file": ("a.pdf", PAYLOAD, "application/pdf")},
+    )
+    assert response.status_code == 409
+    assert "reconnect" in response.json()["detail"].lower()
 
 
 class RecordingDrive:

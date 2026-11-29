@@ -32,6 +32,16 @@ files.
    redirect is meant for the unverified, testing-stage setup; if Google rejects
    a non-HTTPS redirect, use the Funnel HTTPS URI.
 
+   Questboard uses **two different callbacks** and they must not be confused:
+
+   - **Google sign-in (host/organizer identity):**
+     `https://pi.tailcb8887.ts.net:10000/questboard/auth/google` and
+     `http://192.168.1.81:8500/auth/google`. This only signs a user in.
+   - **Per-team Drive connection:**
+     `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/oauth/callback`
+     and `http://192.168.1.81:8500/api/drive/oauth/callback`. This only grants
+     the team's Drive folder access to the server.
+
 5. Note the client ID and client secret. They are supplied to the server only
    as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
@@ -103,7 +113,11 @@ longer accessible, uploads fail even though the team was once connected. The
 owner/admin re-runs the connect flow for that team (from team settings),
 completes Google's consent again, and Questboard replaces the stored encrypted
 refresh token and sets the status back to connected. No team member needs to
-see a Drive URL or ID to fix it.
+see a Drive URL or ID to fix it. Uploads show a plain "reconnect it in team
+settings" message when no usable token or folder exists, instead of a generic
+server error. Drive files are never shared directly to member Google accounts,
+so removing a member revokes their Questboard access immediately without a
+separate Drive share change.
 
 ## 6. Regenerating secrets
 

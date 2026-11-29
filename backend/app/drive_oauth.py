@@ -300,7 +300,12 @@ def connected_drive(client: Any, secret: str, team_id: str) -> dict | None:
     if not rows:
         return None
     row = rows[0]
-    refresh_token = decrypt_token(str(row.get("encrypted_refresh_token") or ""), secret)
+    try:
+        refresh_token = decrypt_token(str(row.get("encrypted_refresh_token") or ""), secret)
+    except Exception:
+        # A stale key or corrupt ciphertext must fail closed as "reconnect",
+        # never as a generic 500 and never with token material in the response.
+        return None
     teams = client.table("teams").select("drive_folder_id,drive_status").eq("id", team_id).execute().get("data") or []
     folder_id = str((teams[0].get("drive_folder_id") if teams else None) or "").strip()
     if not refresh_token or not folder_id:

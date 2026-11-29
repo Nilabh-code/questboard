@@ -16,7 +16,7 @@ Goal: when a team owner creates a team, they enter a Google Drive folder link/ID
   - `GET /api/drive/oauth/callback?code&state` -> redirect to `/create-team?drive=connected` or `/create-team?drive=error&reason=...`.
   - `GET /api/teams/{team_id}/drive/status` -> `{connected: bool, status: str}`; owner/admin only, no identifiers.
   - `POST /api/attachments` returns 409 when the team has no connected Drive.
-- OAuth client ID/secret come from server env `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Redirect URI env `DRIVE_OAUTH_REDIRECT_URI` defaults to `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/callback`.
+- OAuth client ID/secret come from server env `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Redirect URI env `DRIVE_OAUTH_REDIRECT_URI` is an optional override; when unset the backend derives it from the incoming request to the registered `/api/drive/oauth/callback` route.
 - OAuth state is HMAC-signed with the app JWT secret, bound to `team_id` and `user_id`, TTL 600 seconds, single-use.
 - Tokens are encrypted with Fernet derived from the app JWT secret. Add `cryptography` to backend requirements and import it lazily.
 - Drives use scope `https://www.googleapis.com/auth/drive` so a team can access its own pre-existing folder.

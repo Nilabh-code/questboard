@@ -16,7 +16,7 @@ from ..deps import AuthUser, require_team
 from ..drive_oauth import connected_drive
 from ..storage import DEFAULT_MIME_TYPE, safe_filename
 
-NO_CONNECTION = "Team Drive is not connected"
+NO_CONNECTION = "Google Drive is not connected. Reconnect it in team settings."
 
 
 def _rows(result: Any) -> list[dict]:
