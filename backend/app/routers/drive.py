@@ -1,8 +1,9 @@
 """Per-team Google Drive OAuth HTTP endpoints.
 
-Only authorize URLs and coarse status reach the browser. Refresh tokens,
-client secrets, folder ids and email addresses stay on the server. Server-side
-authorization gates every team-scoped endpoint; Supabase RLS is defence in depth.
+Only an authorize URL and coarse status reach the browser. Every team supplies
+its own OAuth client at creation; that client and the resulting refresh token
+live in private per-team files, never in the database or a browser response.
+Server-side authorization gates every team-scoped endpoint.
 """
 
 from __future__ import annotations
@@ -18,14 +19,15 @@ from ..drive_oauth import (
     OAuthError,
     app_redirect_path,
     app_settings,
-    build_authorize_url,
-    client_id_and_secret,
+    connected_drive,
     consume_state,
-    drive_secret,
-    encrypt_token,
-    exchange_code,
+    exchange_team_code,
     issue_state,
+    save_team_token,
+    team_authorize_url,
+    team_client,
     timestamp_iso,
+    verify_state,
 )
 
 router = APIRouter(prefix="/api/drive", tags=["drive"])
@@ -40,6 +42,14 @@ ERRORS = frozenset(
         "storage_failed",
     }
 )
+
+
+def _signing_secret(settings: Any) -> str:
+    """JWT secret signs OAuth state only; it never encrypts Drive tokens."""
+    value = str(getattr(settings, "jwt_secret", "") or "").strip()
+    if not value:
+        raise OAuthError("No application signing secret is configured")
+    return value
 
 
 def _rows(result: Any) -> list[dict]:
@@ -74,6 +84,11 @@ def _owned_team(user: AuthUser, team_id: str) -> str:
     return team_id
 
 
+def _coarse_status(client: Any, settings: Any, team_id: str) -> dict[str, bool | str]:
+    connected = connected_drive(client, settings, team_id) is not None
+    return {"connected": connected, "status": "ok" if connected else "reconnect"}
+
+
 @router.get("/oauth/defaults")
 def oauth_defaults(request: Request) -> dict[str, str]:
     """The single server-controlled redirect URI the OAuth app must allow."""
@@ -90,18 +105,20 @@ def connect_drive(
     """Start a consent flow bound to this team and this caller."""
     _owned_team(user, team_id)
     settings = app_settings(request)
-    client_id, client_secret = client_id_and_secret(settings)
-    if not client_id or not client_secret:
+    if team_client(team_id, settings) is None:
         raise HTTPException(
-            status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Google Drive is not configured",
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail="Complete team creation with Drive credentials first",
         )
-    secret = drive_secret(settings)
+    try:
+        secret = _signing_secret(settings)
+    except OAuthError as exc:
+        raise HTTPException(status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     state = issue_state(client, secret, team_id, user.user_id)
     redirect_uri = _redirect_uri(settings, request)
     client.table("teams").update({"drive_status": "pending"}).eq("id", team_id).execute()
     return {
-        "authorize_url": build_authorize_url(client_id, redirect_uri, state),
+        "authorize_url": team_authorize_url(team_id, state, redirect_uri, settings),
         "redirect_uri": redirect_uri,
     }
 
@@ -113,64 +130,62 @@ def oauth_callback(
     state: str | None = None,
     client: Any = Depends(get_db_client),
 ) -> RedirectResponse:
-    """Exchange a one-time code and store the encrypted refresh token."""
+    """Exchange a one-time code with the team's client; store its token file."""
     settings = app_settings(request)
     try:
-        secret = drive_secret(settings)
+        secret = _signing_secret(settings)
     except OAuthError:
         return _redirect(settings, request, False, "not_configured")
-    payload = consume_state(client, secret, state or "")
+    payload = verify_state(client, secret, state or "")
     if not payload or not payload.get("team_id") or not payload.get("user_id"):
         return _redirect(settings, request, False, "invalid_state")
     if not code:
         return _redirect(settings, request, False, "missing_code")
-    client_id, client_secret = client_id_and_secret(settings)
-    if not client_id or not client_secret:
+    team_id = str(payload["team_id"])
+    if team_client(team_id, settings) is None:
         return _redirect(settings, request, False, "not_configured")
     try:
-        tokens = exchange_code(client_id, client_secret, _redirect_uri(settings, request), code)
-        encrypted = encrypt_token(tokens["refresh_token"], secret)
+        # consume before the network call so a code cannot be replayed
+        if consume_state(client, secret, state or "") is None:
+            return _redirect(settings, request, False, "invalid_state")
+        tokens = exchange_team_code(team_id, code, _redirect_uri(settings, request), settings)
+        save_team_token(team_id, tokens, settings)
     except OAuthError:
         return _redirect(settings, request, False, "exchange_failed")
     except Exception:  # network/HTTP failures must not leak response details
         return _redirect(settings, request, False, "exchange_failed")
 
-    team_id = str(payload["team_id"])
-    row = {
-        "team_id": team_id,
-        "encrypted_refresh_token": encrypted,
-        "scope": tokens["scope"],
-        "email": tokens["email"],
-        "connected_by": str(payload["user_id"]),
-        "updated_at": timestamp_iso(),
-    }
-    existing = _rows(client.table("team_drive_connections").select("team_id").eq("team_id", team_id).execute())
-    if existing:
-        client.table("team_drive_connections").update(row).eq("team_id", team_id).execute()
-    else:
-        client.table("team_drive_connections").insert(row).execute()
-    client.table("teams").update({"drive_status": "connected"}).eq("id", team_id).execute()
+    client.table("teams").update(
+        {
+            "drive_status": "connected",
+            "drive_connected_by": str(payload["user_id"]),
+            "drive_connected_at": timestamp_iso(),
+        }
+    ).eq("id", team_id).execute()
     return _redirect(settings, request, True)
 
 
-@teams_drive_router.get("/{team_id}/drive/status")
+@router.get("/status")
 def drive_status(
-    team_id: str,
+    request: Request,
     user: AuthUser = Depends(get_current_user),
     client: Any = Depends(get_db_client),
 ) -> dict[str, bool | str]:
-    """Coarse connection state only: no token, email, folder or file identifier."""
+    """Coarse status of the caller's team: no token, email, folder or id."""
+    team_id = require_team(user)
+    return _coarse_status(client, app_settings(request), team_id)
+
+
+@teams_drive_router.get("/{team_id}/drive/status")
+def team_drive_status(
+    team_id: str,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+    client: Any = Depends(get_db_client),
+) -> dict[str, bool | str]:
+    """Coarse status for an explicitly named team (admin only)."""
     _owned_team(user, team_id)
-    connections = _rows(
-        client.table("team_drive_connections").select("team_id").eq("team_id", team_id).execute()
-    )
-    teams = _rows(client.table("teams").select("drive_status").eq("id", team_id).execute())
-    team_status = str((teams[0].get("drive_status") if teams else None) or "not_connected")
-    connected = bool(connections)
-    return {
-        "connected": connected,
-        "status": "connected" if connected else team_status,
-    }
+    return _coarse_status(client, app_settings(request), team_id)
 
 
 __all__ = ["router", "teams_drive_router"]

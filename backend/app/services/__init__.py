@@ -1,8 +1,9 @@
 """Team services.
 
-Orchestration lives in the package ``__init__`` because Task 3's file ownership
-is limited to ``services/__init__.py``, ``codes.py`` and ``categories.py``.
-Task 4 adds ``list_categories`` to ``categories.py`` without touching this file.
+The team-creation implementation lives in ``services/teams.py`` (which writes
+each team's private Drive client file). This package keeps the original
+orchestration helpers and exposes a compatibility ``create_team`` facade so
+existing ``from app.services import create_team`` imports keep working.
 """
 
 from fastapi import HTTPException, status
@@ -49,46 +50,14 @@ def _membership_out(client, row: dict) -> PendingMemberOut:
 
 
 def create_team(client, user_id: str, payload: TeamIn | dict) -> TeamOut:
-    """Create a team, its single owner role/membership, categories and code."""
-    data = TeamIn(**payload) if isinstance(payload, dict) else payload
-    try:
-        folder_id = extract_drive_folder_id(data.drive_folder_id) if data.drive_folder_id else None
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    team = client.table("teams").insert(
-        {
-            "name": data.name,
-            "preset": data.preset,
-            "colour": data.colour,
-            "logo_url": data.logo_url,
-            "drive_folder_id": folder_id,
-            "drive_status": "not_connected",
-        }
-    ).execute()["data"][0]
-    team_id = team["id"]
+    """Compatibility facade delegating to the per-team Drive implementation.
 
-    role = client.table("roles").insert(
-        {
-            "team_id": team_id,
-            "name": OWNER_ROLE_NAME,
-            "colour": data.colour,
-            "icon": "crown",
-            "powers": list(OWNER_POWERS),
-            "is_owner": True,
-        }
-    ).execute()["data"][0]
+    The import is local so ``services.teams`` can import this package's owner
+    constants without a circular import at module load time.
+    """
+    from .teams import create_team as _create_team
 
-    seed_categories(client, team_id)
-    client.table("memberships").insert(
-        {
-            "team_id": team_id,
-            "user_id": user_id,
-            "role_id": role["id"],
-            "status": "active",
-        }
-    ).execute()
-    code = issue_code(client, team_id)
-    return TeamOut(team_id=team_id, name=data.name, code=code, owner_id=user_id)
+    return _create_team(client, user_id, payload)
 
 
 def join_team(client, user_id: str, code: str) -> PendingMemberOut:

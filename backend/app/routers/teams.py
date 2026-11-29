@@ -8,9 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..db import get_client
 from ..deps import AuthUser, require_power, require_team
+from ..drive_oauth import app_settings, connected_drive, extract_drive_folder_id
 from ..schemas import JoinIn, PendingMemberOut, TeamIn, TeamOut
 from ..security import verify_bearer
-from ..services import approve_member, create_team, join_team, rotate_code
+from ..services import approve_member, join_team, rotate_code
+from ..services.teams import create_team
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
 
@@ -32,10 +34,14 @@ def current_user(request: Request, client=Depends(db_client)) -> AuthUser:
 @router.post("", response_model=TeamOut, status_code=201)
 def create_team_endpoint(
     payload: TeamIn,
+    request: Request,
     user: AuthUser = Depends(current_user),
     client=Depends(db_client),
 ) -> TeamOut:
-    return create_team(client, user.user_id, payload)
+    settings = app_settings(request)
+    configured = str(getattr(settings, "drive_oauth_redirect_uri", "") or "").strip()
+    redirect_uri = configured or str(request.url_for("oauth_callback"))
+    return create_team(client, user.user_id, payload, settings, redirect_uri)
 
 
 @router.get("/mine")
@@ -111,6 +117,30 @@ def approve_member_endpoint(
     if not role_id:
         raise HTTPException(status_code=422, detail="role_id is required")
     return approve_member(client, team_id, user_id, role_id, user)
+
+
+@router.post("/{team_id}/drive/folder")
+def set_drive_folder(
+    team_id: str,
+    payload: dict,
+    request: Request,
+    user: AuthUser = Depends(current_user),
+    client=Depends(db_client),
+) -> dict[str, bool | str]:
+    """Choose the team's private Drive folder after consent (admin only)."""
+    require_team(user)
+    require_power(user, "admin")
+    if user.team_id != team_id:
+        raise HTTPException(status_code=403, detail="Cannot manage another team")
+    value = str(payload.get("drive_folder_id") or "").strip()
+    try:
+        folder_id = extract_drive_folder_id(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    client.table("teams").update({"drive_folder_id": folder_id}).eq("id", team_id).execute()
+    settings = app_settings(request)
+    wired = connected_drive(client, settings, team_id) is not None
+    return {"connected": wired, "status": "ok" if wired else "reconnect"}
 
 
 @router.post("/{team_id}/codes/rotate")

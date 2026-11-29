@@ -1,138 +1,113 @@
-# Google Drive setup (per team)
+# Google Drive setup (one OAuth client per team)
 
 Questboard stores each team's attachments in that team's **own** Google Drive
-folder. A team owner/admin connects the folder once, during team creation;
-volunteers never see Drive folders, links, file IDs or share dialogs. All tokens
-and secrets stay on the server — nothing in this guide should ever be pasted
-into a frontend `.env` file or committed to the repo.
+folder. There is no application-wide Drive credential: every team supplies its
+own Google OAuth client when the team is created. That client and the resulting
+refresh token are written only to private files on the server. Volunteers never
+see Drive folders, links, file IDs or share dialogs.
 
-Placeholders like `<YOUR_CLIENT_ID>` and `<YOUR_CLIENT_SECRET>` below are
-illustrative. Never use real credentials in documentation, tests or sample
-files.
+Nothing in this guide contains a real client ID, secret, token or deployment
+address. Use your own values, and never commit them.
 
-## 1. Create a Google Cloud OAuth client
+## 1. One OAuth client per team
+
+For each team that will store attachments:
 
 1. In Google Cloud Console, create or select a project and enable the **Google
    Drive API**.
 2. Configure the **OAuth consent screen**. Keep it in testing/unverified state
-   for internal use — there is no need to publish it.
+   for internal use. Add every owner/admin account that will connect a team as
+   a **Test user**, otherwise Google will not issue a refresh token.
 3. Create credentials → **OAuth client ID** with application type **Web
    application**.
-4. Add the **authorized redirect URIs** for every deployment you use:
+4. Add the exact callback URI for your deployment to **Authorized redirect
+   URIs**. The path is always `/api/drive/oauth/callback`; the scheme, host,
+   port and any subpath must match the public URL of the server. `GET
+   /api/drive/oauth/defaults` returns the URI the server will use, so you can
+   copy that value into the OAuth client configuration. Set
+   `DRIVE_OAUTH_REDIRECT_URI` if a proxy hides the public scheme or host;
+   otherwise the server derives it from the incoming request.
+5. Copy the client ID and client secret into the team creation form. They are
+   submitted once, over HTTPS, and are never returned to the browser again.
 
-   - `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/oauth/callback` —
-     Tailscale Funnel, served under the `/questboard` subpath.
-   - `http://192.168.1.81:8500/api/drive/oauth/callback` — LAN deployment,
-     served at the root path.
-
-   Add the URIs exactly as written (scheme, host, port and path all matter).
-   The server derives the callback URI from the incoming request when
-   `DRIVE_OAUTH_REDIRECT_URI` is unset; set that variable explicitly if a
-   reverse proxy or HTTPS terminator hides the public scheme/host. The HTTP/LAN
-   redirect is meant for the unverified, testing-stage setup; if Google rejects
-   a non-HTTPS redirect, use the Funnel HTTPS URI.
-
-   Questboard uses **two different callbacks** and they must not be confused:
-
-   - **Google sign-in (host/organizer identity):**
-     `https://pi.tailcb8887.ts.net:10000/questboard/auth/google` and
-     `http://192.168.1.81:8500/auth/google`. This only signs a user in.
-   - **Per-team Drive connection:**
-     `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/oauth/callback`
-     and `http://192.168.1.81:8500/api/drive/oauth/callback`. This only grants
-     the team's Drive folder access to the server.
-
-5. Note the client ID and client secret. They are supplied to the server only
-   as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-
-### Test users for an unverified consent screen
-
-While the consent screen is unpublished, only accounts listed as **Test users**
-can complete Google's consent flow. Add every Google account that will connect
-a team's Drive (the owner/admin accounts) under the consent screen's **Test
-users** section. Otherwise the flow stops with an "unverified app" error and no
-refresh token is issued. Adding a test user does not grant anyone access to a
-team — Questboard still checks membership and role on every request.
+Questboard uses **two different Google sign-in paths** that must not be
+confused: the host's Google sign-in (for logging in) uses its own client, while
+`/api/drive/oauth/callback` is exclusively for per-team Drive authorization.
+The host's sign-in client is never used for Drive.
 
 ## 2. Server environment
 
-Set these in the **server** environment only:
+Set in the **server** environment only:
 
-- `GOOGLE_CLIENT_ID` — the OAuth client ID from step 1.
-- `GOOGLE_CLIENT_SECRET` — the OAuth client secret; never expose it to the
-  browser.
-- `DRIVE_OAUTH_REDIRECT_URI` — optional; overrides the default Funnel callback
-  URI (for example, to the LAN URI above).
-- `QB_JWT_SECRET` — the app token secret. It also derives the HMAC key for the
-  single-use OAuth `state` parameter and the encryption key for stored refresh
-  tokens.
-- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`,
-  `GOOGLE_DRIVE_FOLDER_ID` — existing production variables; the service-role
-  key and tokens remain server-side.
+- `QB_JWT_SECRET` — app token secret. It also derives the HMAC key for the
+  short-lived, single-use OAuth `state` parameter. It is not used to encrypt
+  Drive tokens.
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — existing production variables;
+  the service-role key stays server-side.
+- `QB_DRIVE_TOKEN_DIR` — optional. Root for per-team credential files; defaults
+  to `.tokens` relative to the server working directory. Keep it outside any
+  web-served directory and back it up securely.
+- `DRIVE_OAUTH_REDIRECT_URI` — optional override described above.
+- `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` — the host's **sign-in only**
+  client; not used for Drive.
 
-The frontend needs only `VITE_GOOGLE_CLIENT_ID` (and `VITE_API_URL` when the API
-is on another origin). It must never receive the client secret, a refresh
-token, a file/folder ID or a Drive URL.
+The frontend needs only the sign-in client ID and, when the API is on another
+origin, its API URL. It must never receive a team client secret, a refresh
+token, a folder ID/file ID or a Drive URL.
 
-## 3. Why the full Drive scope is requested
+## 3. Files written on the server
 
-The connect flow asks for `https://www.googleapis.com/auth/drive` (full Drive
-access). A team connects a folder it already owns, and Questboard must list,
-upload, replace and read files and subfolders created by any group in the team.
-Google Drive has no OAuth scope limited to a single folder, so the broad scope
-is required to operate inside the team's chosen folder. The grant belongs to
-that team and is stored encrypted, one refresh token per team; it is never sent
-to a volunteer's browser.
+For team id `<team-id>` (a single path component; traversal is rejected), the
+server writes under `QB_DRIVE_TOKEN_DIR/teams/<team-id>/`:
 
-## 4. Per-team folder and connect flow
+- `oauth_client.json` — that team's client ID, client secret and callback URI.
+- `token.json` — that team's refresh token, access token, scope and account
+  email, written after consent.
 
-1. The owner/admin creates a team. On the create-team form they fill the
-   optional **"Google Drive folder (link or ID)"** field with a folder link or
-   raw ID. Questboard stores only the extracted folder ID — never the link.
-2. The **"Connect this Drive now"** checkbox is on by default. With it checked,
-   creating the team calls the connect endpoint, which returns an authorize
-   URL; the browser is sent to Google's consent screen.
-3. Google redirects back to the configured callback URI. Questboard exchanges
-   the code for tokens, verifies the signed `state` (bound to the team and
-   user, short-lived and single-use), stores the refresh token encrypted, and
-   marks the team connected. The callback URL carries only a `connected` or
-   `error` notice — no token or ID.
-4. Attachments now work: uploads go into the connected team's folder and are
-   served only through opaque `/api/attachments/<token>` links. If a team has no
-   connection, uploads return **409** and the owner/admin must connect first.
-5. Status is available through the team-scoped status endpoint as
-   `{connected, status}` — no identifiers are returned.
+Both are written with 0600 intent via a temporary file and an atomic rename, so
+a crash cannot leave a partial file. The directory is gitignored. The database
+stores only coarse status and the chosen folder ID — never a secret or token.
 
-Only the owner/admin can start or inspect a connection. Volunteers have no
-Drive controls at all.
+## 4. Connect and choose a folder
 
-## 5. Reconnect when credentials go stale
+1. The owner/admin creates a team with **Team name**, **Google OAuth client
+   ID** and **Google OAuth client secret**. No folder is supplied at creation.
+2. The server writes that team's client file and the team row starts in
+   `not_connected` state.
+3. The owner/admin calls `POST /api/teams/<team-id>/drive/connect`. The server
+   signs a state bound to the team and caller, stores it server-side, and
+   returns an authorize URL built **only** from that team's client.
+4. Google redirects to `/api/drive/oauth/callback`. The callback verifies the
+   signed, single-use state, exchanges the code with the stored team client,
+   writes `token.json`, and marks the team connected. The redirect back to the
+   app carries only `drive=connected` or `drive=error` — no token or ID.
+5. The owner/admin calls `POST /api/teams/<team-id>/drive/folder` with
+   `drive_folder_id` (a folder link or raw ID). Only the extracted folder ID is
+   stored. Files are uploaded there and served through the authenticated
+   attachment proxy at `/api/attachments/<token>`.
 
-If access is revoked in Google, the refresh token expires, or the folder is no
-longer accessible, uploads fail even though the team was once connected. The
-owner/admin re-runs the connect flow for that team (from team settings),
-completes Google's consent again, and Questboard replaces the stored encrypted
-refresh token and sets the status back to connected. No team member needs to
-see a Drive URL or ID to fix it. Uploads show a plain "reconnect it in team
-settings" message when no usable token or folder exists, instead of a generic
-server error. Drive files are never shared directly to member Google accounts,
-so removing a member revokes their Questboard access immediately without a
-separate Drive share change.
+`GET /api/drive/status` (and the team-scoped variant) returns only
+`{ "connected": bool, "status": "ok" | "reconnect" }`. Uploads and guide
+publishes return **409** until the team has a client, a refresh token and a
+folder.
 
-## 6. Regenerating secrets
+## 5. Why the full Drive scope is requested
 
-- **Google OAuth client secret:** in Google Cloud Console → Credentials → your
-  OAuth client, regenerate the secret, then update `GOOGLE_CLIENT_SECRET` in the
-  server environment and restart the app. No code change is needed. The old
-  secret stops working immediately; already-stored refresh tokens are unaffected
-  because they are tied to the Google grant, not to the client secret string.
-- **OAuth client ID:** if the client is recreated, update both
-  `GOOGLE_CLIENT_ID` (server) and `VITE_GOOGLE_CLIENT_ID` (frontend), re-check
-  the authorized redirect URIs, and rebuild/redeploy the frontend.
-- **App JWT secret (`QB_JWT_SECRET`):** treat this as sensitive and avoid
-  rotating it casually. It derives both the OAuth `state` HMAC key and the
-  encryption key for stored refresh tokens; changing it makes existing stored
-  tokens undecryptable, so every team must reconnect afterwards.
+The flow asks for `https://www.googleapis.com/auth/drive` (full Drive access).
+Google Drive has no OAuth scope limited to one folder, and the team needs to
+list, upload, replace and read files inside its folder. The grant belongs to
+that team; it is stored in that team's private token file and is never sent to
+a volunteer's browser.
 
-Never commit secret values to the repo and never log them. Rotation is a server
-operation and does not require any change to volunteer-facing pages.
+## 6. Reconnect and rotation
+
+If access is revoked, the token expires or the folder becomes inaccessible,
+uploads fail closed with a reconnect message. The owner/admin repeats the
+connect flow for that team; the new token file replaces the old one. No member
+needs to see a Drive URL or ID.
+
+To rotate a team's OAuth client, regenerate the secret in Google Cloud Console,
+create a replacement team client file through team creation/reconfiguration and
+re-run consent. Rotating the app JWT secret invalidates outstanding OAuth
+states; in-flight connections must be restarted. Never log or commit secret
+values.

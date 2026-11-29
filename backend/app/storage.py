@@ -5,10 +5,9 @@ own Google account and files are created inside that team's private folder.
 Downloads go through the authenticated attachment proxy. This module exposes
 no share/permission operation and never logs credential contents.
 
-Credentials are read from the server environment at call time:
-
-* ``GOOGLE_CLIENT_ID`` / ``GOOGLE_CLIENT_SECRET`` - OAuth app credentials.
-* The team's refresh token is decrypted from Supabase for each operation.
+Credentials are supplied explicitly by the caller from the team's private
+OAuth client file and refresh-token file. There is no environment fallback and
+no application-wide Drive credential.
 
 Google client libraries are imported lazily so importing the API (and the
 test suite) never requires production credentials or optional SDK packages.
@@ -17,13 +16,10 @@ test suite) never requires production credentials or optional SDK packages.
 from __future__ import annotations
 
 import io
-import os
 from typing import Any
 
 from .drive_oauth import SCOPE, TOKEN_URI
 
-CLIENT_ID_ENV = "GOOGLE_CLIENT_ID"
-CLIENT_SECRET_ENV = "GOOGLE_CLIENT_SECRET"
 DEFAULT_MIME_TYPE = "application/octet-stream"
 MAX_NAME_LENGTH = 200
 
@@ -41,23 +37,10 @@ def _drive_dependencies() -> tuple[Any, Any, Any]:
     return Credentials, build, MediaIoBaseUpload
 
 
-def _required_env(name: str) -> str:
-    value = os.environ.get(name, "").strip()
-    if not value:
-        raise RuntimeError(f"Missing required server configuration: {name}")
-    return value
-
-
-def build_drive_service(
-    refresh_token: str,
-    client_id: str | None = None,
-    client_secret: str | None = None,
-) -> Any:
-    """Build a Drive v3 service from one team's OAuth refresh token."""
-    if not refresh_token:
+def build_drive_service(refresh_token: str, client_id: str, client_secret: str) -> Any:
+    """Build a Drive v3 service from one team's OAuth grant and client."""
+    if not refresh_token or not client_id or not client_secret:
         raise RuntimeError("Missing connected Drive credentials for this team")
-    client_id = client_id or _required_env(CLIENT_ID_ENV)
-    client_secret = client_secret or _required_env(CLIENT_SECRET_ENV)
     credentials_type, build, _ = _drive_dependencies()
     credentials = credentials_type(
         token=None,
@@ -99,15 +82,21 @@ class GoogleDriveStorage:
         self._client_id = client_id
         self._client_secret = client_secret
 
-    def for_team(self, refresh_token: str, folder_id: str) -> "GoogleDriveStorage":
-        """Return an adapter bound to one team's OAuth credentials and folder."""
+    def for_team(
+        self,
+        refresh_token: str,
+        folder_id: str,
+        client_id: str,
+        client_secret: str,
+    ) -> "GoogleDriveStorage":
+        """Return an adapter bound to one team's credentials and folder."""
         if self._service is not None:
             return GoogleDriveStorage(service=self._service, folder_id=folder_id)
         return GoogleDriveStorage(
             refresh_token=refresh_token,
             folder_id=folder_id,
-            client_id=self._client_id,
-            client_secret=self._client_secret,
+            client_id=client_id,
+            client_secret=client_secret,
         )
 
     @property
@@ -119,8 +108,8 @@ class GoogleDriveStorage:
         if self._service is None:
             self._service = build_drive_service(
                 str(self._refresh_token or ""),
-                self._client_id,
-                self._client_secret,
+                str(self._client_id or ""),
+                str(self._client_secret or ""),
             )
         return self._service
 
@@ -177,8 +166,6 @@ def get_drive() -> GoogleDriveStorage:
 
 
 __all__ = [
-    "CLIENT_ID_ENV",
-    "CLIENT_SECRET_ENV",
     "DEFAULT_MIME_TYPE",
     "GoogleDriveStorage",
     "build_drive_service",

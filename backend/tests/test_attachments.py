@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import storage as storage_module  # noqa: E402
 from app.config import settings  # noqa: E402
-from app.drive_oauth import SCOPE, encrypt_token  # noqa: E402
+from app.drive_oauth import SCOPE, save_team_token, set_team_client  # noqa: E402
 from app.routers import attachments as attachments_router  # noqa: E402
 from app.routers import include_routers  # noqa: E402
 
@@ -70,15 +70,15 @@ def seeded(client):
     client.table("teams").insert(
         {"id": TEAM_A, "name": "Team A", "drive_folder_id": FOLDER_ID, "drive_status": "connected"}
     ).execute()
-    client.table("team_drive_connections").insert(
+    set_team_client(TEAM_A, "unit-test-team-client-id", "unit-test-team-client-secret")
+    save_team_token(
+        TEAM_A,
         {
-            "team_id": TEAM_A,
-            "encrypted_refresh_token": encrypt_token("unit-test-refresh-token", settings.jwt_secret),
+            "refresh_token": "unit-test-refresh-token",
             "scope": SCOPE,
             "email": "admin@example.com",
-            "connected_by": "admin",
-        }
-    ).execute()
+        },
+    )
 
     for role_id, team_id, powers, owner in (
         ("role-admin", TEAM_A, ["admin"], True),
@@ -305,9 +305,7 @@ def test_storage_uploads_to_private_folder_without_sharing(monkeypatch):
     assert service.files_resource.get_media_id == FILE_ID
 
 
-def test_drive_credentials_are_read_from_server_env_only(monkeypatch):
-    monkeypatch.setenv(storage_module.CLIENT_ID_ENV, "test-oauth-client-id")
-    monkeypatch.setenv(storage_module.CLIENT_SECRET_ENV, "test-oauth-client-secret")
+def test_drive_credentials_are_explicit_per_team(monkeypatch):
     seen = {}
 
     class _Credentials:
@@ -324,7 +322,9 @@ def test_drive_credentials_are_read_from_server_env_only(monkeypatch):
         "_drive_dependencies",
         lambda: (_Credentials, fake_build, _FakeMediaUpload),
     )
-    assert storage_module.build_drive_service("test-team-refresh-token") == "drive-service"
+    assert storage_module.build_drive_service(
+        "test-team-refresh-token", "test-oauth-client-id", "test-oauth-client-secret"
+    ) == "drive-service"
     credentials = seen["credentials"]
     assert credentials["refresh_token"] == "test-team-refresh-token"
     assert credentials["client_id"] == "test-oauth-client-id"
@@ -334,9 +334,7 @@ def test_drive_credentials_are_read_from_server_env_only(monkeypatch):
 
 
 def test_missing_drive_configuration_fails_closed(monkeypatch):
-    monkeypatch.delenv(storage_module.CLIENT_ID_ENV, raising=False)
-    monkeypatch.delenv(storage_module.CLIENT_SECRET_ENV, raising=False)
     with pytest.raises(RuntimeError):
-        storage_module.build_drive_service("test-team-refresh-token")
+        storage_module.build_drive_service("test-team-refresh-token", "", "test-client-secret")
     with pytest.raises(RuntimeError):
-        storage_module.build_drive_service("")
+        storage_module.build_drive_service("", "test-client-id", "test-client-secret")

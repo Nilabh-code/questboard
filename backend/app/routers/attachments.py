@@ -24,7 +24,7 @@ from fastapi import (
 
 from ..db import get_client
 from ..deps import AuthUser, get_current_user
-from ..drive_oauth import app_settings, drive_secret
+from ..drive_oauth import app_settings
 from ..services.attachments import (
     drive_for_attachment,
     store_private_attachment,
@@ -81,10 +81,9 @@ async def upload_attachment(
     client: Any = Depends(db_client),
 ) -> dict[str, str]:
     """Store an uploaded file privately and return only an opaque reference."""
-    secret = drive_secret(app_settings(request))
     return store_private_attachment(
         client,
-        secret,
+        app_settings(request),
         user,
         get_drive(),
         file.filename or "attachment",
@@ -128,8 +127,9 @@ def download_attachment(
     drive_file_id = row.get("drive_file_id")
     if not drive_file_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
-    secret = drive_secret(app_settings(request))
-    bound_drive = drive_for_attachment(client, secret, str(row.get("team_id") or ""), get_drive())
+    bound_drive = drive_for_attachment(
+        client, app_settings(request), str(row.get("team_id") or ""), get_drive()
+    )
     content = bound_drive.download(str(drive_file_id))
     return Response(
         content=content,

@@ -77,7 +77,7 @@ def seeded(client):
         ).execute()
 
     result = create_team(
-        client, "u1", TeamIn(name="Ecolosium", preset="club", colour="#E4572E")
+        client, "u1", TeamIn(name="Ecolosium", preset="club", colour="#E4572E", drive_client_id="unit-test-team-client-id", drive_client_secret="unit-test-team-client-secret")
     )
     team_id = result.team_id
     owner_role = (

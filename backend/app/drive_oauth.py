@@ -1,9 +1,12 @@
 """Server-only Google Drive OAuth helpers for issue #2.
 
 Everything in this module stays on the server: signed single-use state, code
-exchange over HTTPS, token encryption and the private team Drive service.
-The browser only ever receives an authorize URL and opaque attachment paths.
-No Google SDK credential is imported until a Drive service is actually built.
+exchange over HTTPS, and per-team OAuth client/token files. Each team brings
+its own Google OAuth client; there is no application-wide Drive client and no
+host credential fallback. Files live under ``QB_DRIVE_TOKEN_DIR`` (default
+``.tokens``), are written atomically with 0600 permissions, and never appear
+in a browser response. No Google SDK credential is imported until a Drive
+service is actually built.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import re
 import secrets
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -72,6 +76,166 @@ def _iso(when: float) -> str:
 def timestamp_iso() -> str:
     """Real ISO-8601 UTC value for timestamptz columns (never SQL ``now()``)."""
     return _iso(_timestamp())
+
+
+# --- per-team OAuth client and token files ---------------------------------
+
+_TEAM_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+_TOKEN_FIELDS = (
+    "token",
+    "access_token",
+    "refresh_token",
+    "scope",
+    "email",
+    "token_uri",
+    "updated_at",
+)
+
+
+def _resolve_settings(settings: Any | None = None) -> Any:
+    if settings is not None:
+        return settings
+    from .config import settings as production_settings
+
+    return production_settings
+
+
+def _checked_team_id(team_id: str) -> str:
+    """A team id must be a single path component: no traversal, no separators."""
+    value = str(team_id or "").strip()
+    if not _TEAM_ID_PATTERN.fullmatch(value):
+        raise OAuthError("Invalid team id")
+    return value
+
+
+def _token_root(settings: Any | None = None) -> Path:
+    # The environment variable is the deployment override, then a caller's
+    # setting, then the shipped default. Nothing here reads any
+    # application-wide Google client id or secret.
+    root = os.environ.get("QB_DRIVE_TOKEN_DIR", "").strip()
+    if not root:
+        root = str(getattr(_resolve_settings(settings), "drive_token_dir", "") or "").strip()
+    return Path(root or ".tokens").expanduser()
+
+
+def _team_token_dir(team_id: str, settings: Any | None = None) -> Path:
+    return _token_root(settings) / "teams" / _checked_team_id(team_id)
+
+
+def _token_path(team_id: str, filename: str, settings: Any | None = None) -> Path:
+    if filename not in {"oauth_client.json", "token.json"}:
+        raise OAuthError("Invalid Drive token file")
+    return _team_token_dir(team_id, settings) / filename
+
+
+def _write_private_json(path: Path, payload: dict) -> None:
+    """Create a 0600 file and atomically replace any previous version."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, separators=(",", ":"), sort_keys=True)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def set_team_client(
+    team_id: str,
+    client_id: str,
+    client_secret: str,
+    redirect_uri: str = "",
+    settings: Any | None = None,
+) -> None:
+    """Store one team's own OAuth client for consent and the code exchange."""
+    cid = str(client_id or "").strip()
+    secret = str(client_secret or "").strip()
+    if not cid or not secret:
+        raise OAuthError("Each team needs its own Google OAuth client id and secret")
+    _write_private_json(
+        _token_path(team_id, "oauth_client.json", settings),
+        {
+            "client_id": cid,
+            "client_secret": secret,
+            "redirect_uri": str(redirect_uri or "").strip(),
+        },
+    )
+
+
+def team_client(team_id: str, settings: Any | None = None) -> dict | None:
+    """Read this team's client, or ``None`` when it was never configured."""
+    path = _token_path(team_id, "oauth_client.json", settings)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (ValueError, OSError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    cid = str(data.get("client_id") or "").strip()
+    secret = str(data.get("client_secret") or "").strip()
+    if not cid or not secret:
+        return None
+    return {
+        "client_id": cid,
+        "client_secret": secret,
+        "redirect_uri": str(data.get("redirect_uri") or "").strip(),
+    }
+
+
+def team_token_exists(team_id: str, settings: Any | None = None) -> bool:
+    return _token_path(team_id, "token.json", settings).is_file()
+
+
+def save_team_token(team_id: str, payload: dict, settings: Any | None = None) -> None:
+    """Persist only the fields the backend adapter needs for this team."""
+    if not isinstance(payload, dict) or not str(payload.get("refresh_token") or "").strip():
+        raise OAuthError("No usable refresh token to store")
+    clean = {
+        key: str(payload[key])
+        for key in _TOKEN_FIELDS
+        if key in payload and isinstance(payload[key], str)
+    }
+    _write_private_json(_token_path(team_id, "token.json", settings), clean)
+
+
+def read_team_token(team_id: str, settings: Any | None = None) -> dict | None:
+    path = _token_path(team_id, "token.json", settings)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (ValueError, OSError):
+        return None
+    if not isinstance(data, dict) or not str(data.get("refresh_token") or "").strip():
+        return None
+    return data
+
+
+def team_authorize_url(
+    team_id: str, state: str, redirect_uri: str = "", settings: Any | None = None
+) -> str:
+    """Build the consent URL using only this team's stored client."""
+    client = team_client(team_id, settings)
+    if client is None:
+        raise OAuthError("This team has not configured its Google OAuth client")
+    uri = str(redirect_uri or "").strip() or client.get("redirect_uri") or ""
+    return build_authorize_url(client["client_id"], uri, state)
+
+
+def exchange_team_code(
+    team_id: str, code: str, redirect_uri: str = "", settings: Any | None = None
+) -> dict:
+    """Exchange a code with the stored team client; never with a global one."""
+    client = team_client(team_id, settings)
+    if client is None:
+        raise OAuthError("This team has not configured its Google OAuth client")
+    uri = str(redirect_uri or "").strip() or client.get("redirect_uri") or ""
+    return exchange_code(client["client_id"], client["client_secret"], uri, code)
 
 
 def extract_drive_folder_id(value: Any) -> str:
@@ -136,8 +300,8 @@ def issue_state(client: Any, secret: str, team_id: str, user_id: str) -> str:
     return _sign_payload(payload, secret)
 
 
-def consume_state(client: Any, secret: str, state: str) -> dict | None:
-    """Verify and atomically consume state; reject tampering, expiry and replay."""
+def verify_state(client: Any, secret: str, state: str) -> dict | None:
+    """Verify signature, expiry and the unused server row without consuming."""
     if not isinstance(state, str) or state.count(".") != 1:
         return None
     encoded, signature = state.split(".")
@@ -173,41 +337,24 @@ def consume_state(client: Any, secret: str, state: str) -> dict | None:
         or row.get("used_at")
     ):
         return None
+    return payload
+
+
+def consume_state(client: Any, secret: str, state: str) -> dict | None:
+    """Atomically consume a verified state; replay is always rejected."""
+    payload = verify_state(client, secret, state)
+    if payload is None:
+        return None
     consumed = (
         client.table("oauth_states")
-        .update({"used_at": _iso(now)})
-        .eq("nonce", nonce)
+        .update({"used_at": _iso(_timestamp())})
+        .eq("nonce", payload["nonce"])
         .is_("used_at", "null")
         .execute()
         .get("data")
         or []
     )
-    if not consumed:
-        return None
-    return payload
-
-
-def encrypt_token(value: str, secret: str) -> str:
-    """Fernet-encrypt a refresh token with a key derived from the JWT secret."""
-    from cryptography.fernet import Fernet  # lazy: importing the API needs no crypto
-
-    if not value or not isinstance(value, str):
-        raise OAuthError("No token to encrypt")
-    key = base64.urlsafe_b64encode(_hmac_key(secret))
-    return Fernet(key).encrypt(value.encode("utf-8")).decode("ascii")
-
-
-def decrypt_token(ciphertext: str, secret: str) -> str:
-    """Reverse :func:`encrypt_token`; a wrong key fails closed."""
-    from cryptography.fernet import Fernet, InvalidToken
-
-    if not ciphertext or not isinstance(ciphertext, str):
-        raise OAuthError("No stored token to decrypt")
-    key = base64.urlsafe_b64encode(_hmac_key(secret))
-    try:
-        return Fernet(key).decrypt(ciphertext.encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError, UnicodeDecodeError) as exc:
-        raise OAuthError("Stored team Drive credentials are unusable") from exc
+    return payload if consumed else None
 
 
 def build_authorize_url(client_id: str, redirect_uri: str, state: str) -> str:
@@ -287,43 +434,35 @@ def app_settings(request: Any) -> Any:
     return getattr(request.app.state, "settings", None) or production_settings
 
 
-def drive_secret(settings: Any) -> str:
-    secret = getattr(settings, "jwt_secret", None)
-    if not secret:
-        raise OAuthError("No application signing secret is configured")
-    return str(secret)
+def connected_drive(client: Any, settings: Any, team_id: str) -> dict | None:
+    """Load what a Drive adapter needs, or ``None`` when the team isn't wired.
 
-
-def connected_drive(client: Any, secret: str, team_id: str) -> dict | None:
-    """Load a team's private Drive credentials, encrypted at rest in Supabase."""
-    rows = client.table("team_drive_connections").select("*").eq("team_id", team_id).execute().get("data") or []
-    if not rows:
-        return None
-    row = rows[0]
-    try:
-        refresh_token = decrypt_token(str(row.get("encrypted_refresh_token") or ""), secret)
-    except Exception:
-        # A stale key or corrupt ciphertext must fail closed as "reconnect",
-        # never as a generic 500 and never with token material in the response.
-        return None
-    teams = client.table("teams").select("drive_folder_id,drive_status").eq("id", team_id).execute().get("data") or []
+    The folder id lives in the database; the client and refresh token live in
+    private per-team files under ``QB_DRIVE_TOKEN_DIR``. A missing piece means
+    the user must reconnect — no fallback to any application-wide credential.
+    """
+    teams = (
+        client.table("teams")
+        .select("drive_folder_id,drive_status")
+        .eq("id", team_id)
+        .execute()
+        .get("data")
+        or []
+    )
     folder_id = str((teams[0].get("drive_folder_id") if teams else None) or "").strip()
-    if not refresh_token or not folder_id:
+    if not folder_id:
+        return None
+    token = read_team_token(team_id, settings)
+    team_oauth_client = team_client(team_id, settings)
+    if token is None or team_oauth_client is None:
         return None
     return {
-        "refresh_token": refresh_token,
+        "refresh_token": str(token.get("refresh_token") or ""),
         "folder_id": folder_id,
-        "email": str(row.get("email") or ""),
-        "status": str((teams[0].get("drive_status") if teams else None) or ""),
+        "client_id": team_oauth_client["client_id"],
+        "client_secret": team_oauth_client["client_secret"],
+        "email": str(token.get("email") or ""),
     }
-
-
-def client_id_and_secret(settings: Any) -> tuple[str, str]:
-    client_id = str(getattr(settings, "google_client_id", "") or os.environ.get("GOOGLE_CLIENT_ID", "")).strip()
-    client_secret = str(
-        getattr(settings, "google_client_secret", "") or os.environ.get("GOOGLE_CLIENT_SECRET", "")
-    ).strip()
-    return client_id, client_secret
 
 
 __all__ = [
@@ -336,14 +475,18 @@ __all__ = [
     "app_redirect_path",
     "app_settings",
     "build_authorize_url",
-    "client_id_and_secret",
     "connected_drive",
     "consume_state",
-    "decrypt_token",
-    "drive_secret",
-    "encrypt_token",
     "exchange_code",
+    "exchange_team_code",
     "extract_drive_folder_id",
     "issue_state",
+    "read_team_token",
+    "save_team_token",
+    "set_team_client",
+    "team_authorize_url",
+    "team_client",
+    "team_token_exists",
     "timestamp_iso",
+    "verify_state",
 ]

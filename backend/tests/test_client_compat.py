@@ -64,7 +64,7 @@ def test_active_owner_membership_cannot_be_reapproved(client):
         client.table("users").insert(
             {"id": user_id, "email": f"{user_id}@example.test", "name": user_id}
         ).execute()
-    team = create_team(client, "u1", TeamIn(name="Test team"))
+    team = create_team(client, "u1", TeamIn(name="Test team", drive_client_id="unit-test-team-client-id", drive_client_secret="unit-test-team-client-secret"))
     owner_role = client.table("roles").select().eq("team_id", team.team_id).execute()["data"][0]
     actor = AuthUser(
         user_id="u1",

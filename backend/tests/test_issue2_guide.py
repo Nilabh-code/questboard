@@ -18,7 +18,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from app.config import settings  # noqa: E402
-from app.drive_oauth import encrypt_token  # noqa: E402
+from app.drive_oauth import save_team_token, set_team_client  # noqa: E402
 from app.routers import attachments as attachments_module  # noqa: E402
 from app.routers import guide as guide_module  # noqa: E402
 from app.routers import include_routers  # noqa: E402
@@ -35,8 +35,8 @@ class FakeDrive:
         self.uploads = []
         self.downloads = []
 
-    def for_team(self, refresh_token, folder_id):
-        self.bound = (refresh_token, folder_id)
+    def for_team(self, refresh_token, folder_id, client_id, client_secret):
+        self.bound = (refresh_token, folder_id, client_id, client_secret)
         return self
 
     def upload(self, name, mime_type, data, team_id=None):
@@ -73,15 +73,15 @@ def api(client, drive):
     client.table("teams").insert(
         {"id": TEAM, "name": "Guide team", "drive_status": "connected", "drive_folder_id": FOLDER_ID}
     ).execute()
-    client.table("team_drive_connections").insert(
+    set_team_client(TEAM, "unit-test-guide-client-id", "unit-test-guide-client-secret")
+    save_team_token(
+        TEAM,
         {
-            "team_id": TEAM,
-            "encrypted_refresh_token": encrypt_token("guide-test-refresh-token", settings.jwt_secret),
+            "refresh_token": "guide-test-refresh-token",
             "scope": "https://www.googleapis.com/auth/drive",
             "email": "owner@example.com",
-            "connected_by": "owner",
-        }
-    ).execute()
+        },
+    )
     app = FastAPI()
     include_routers(app)
     app.state.client = client

@@ -1,6 +1,6 @@
 """Request/response shapes for teams, join codes and membership approval."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class TeamIn(BaseModel):
@@ -8,8 +8,29 @@ class TeamIn(BaseModel):
     preset: str = "club"
     colour: str = "#E4572E"
     logo_url: str | None = None
-    # A raw folder id or a Drive folder link. Only the extracted id is stored.
-    drive_folder_id: str | None = None
+    # Each team brings its own Google OAuth client. These are server-only:
+    # the secret is written to a private file, never returned or stored in DB.
+    drive_client_id: str = Field(min_length=1, max_length=500)
+    drive_client_secret: str = Field(min_length=1, max_length=500)
+
+    @field_validator("drive_client_id", "drive_client_secret")
+    @classmethod
+    def _non_blank_drive_credential(cls, value: str) -> str:
+        """Reject whitespace-only credentials before any team row is inserted."""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must contain a non-whitespace value")
+        return stripped
+
+    @property
+    def drive_folder_id(self) -> None:
+        """Legacy compatibility only: creation never accepts a folder id.
+
+        The folder is chosen after consent through
+        ``POST /api/teams/{team_id}/drive/folder``. This property is not a
+        pydantic field, so it cannot be supplied in the create payload.
+        """
+        return None
 
 
 class TeamOut(BaseModel):
