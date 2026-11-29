@@ -11,6 +11,8 @@ Google sign-in is the only login. The browser receives a backend-issued app toke
 Set these in the server environment only. Never place them in frontend `.env` files or commit their values:
 
 - `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET` (per-team Drive OAuth client secret)
+- `DRIVE_OAUTH_REDIRECT_URI` (optional; defaults to the Funnel callback URI)
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`
@@ -18,6 +20,35 @@ Set these in the server environment only. Never place them in frontend `.env` fi
 - `QB_JWT_SECRET`
 
 The frontend needs only `VITE_GOOGLE_CLIENT_ID` and, when the API is on another origin, `VITE_API_URL`. See `frontend/.env.example`.
+
+## Volunteers
+
+Approved members (volunteers) always see five navigation sections:
+
+- **Overview** — `/overview`
+- **Gigs** — `/gigs`
+- **Guide** — `/guide` (the team's published volunteer guide)
+- **Leaderboard** — `/leaderboard`
+- **Showcase** — `/showcase`
+
+Create a team, Join with code and Team admin appear only for members with
+management powers. See [the volunteer guide](docs/VOLUNTEER_GUIDE.md) for the
+join-with-code, approval, gig, version, comment, guide, badge and certificate
+flow, and for what volunteers cannot do.
+
+## Per-team Google Drive
+
+When creating a team, the owner/admin can fill the optional **"Google Drive
+folder (link or ID)"** field and check **"Connect this Drive now"** (on by
+default) to connect that team's own Drive during creation. Only the folder ID is
+stored; no Drive link, ID or token is ever shown to volunteers. See
+[Google Drive setup](docs/GOOGLE_DRIVE_SETUP.md) for the OAuth client, redirect
+URIs, test users, scope, reconnect and secret-rotation details.
+
+> **Issue #2 status:** these role-aware, guide and per-team Drive changes are
+> code-only on their feature branches. The `0004_issue2_drive_guide.sql`
+> migration has **not** been applied to Supabase and these changes have **not**
+> been deployed. The URLs below reflect the earlier production build.
 
 ## Live
 
