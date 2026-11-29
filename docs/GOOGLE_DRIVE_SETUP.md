@@ -20,17 +20,17 @@ files.
    application**.
 4. Add the **authorized redirect URIs** for every deployment you use:
 
-   - `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/callback` —
+   - `https://pi.tailcb8887.ts.net:10000/questboard/api/drive/oauth/callback` —
      Tailscale Funnel, served under the `/questboard` subpath.
-   - `http://192.168.1.81:8500/api/drive/callback` — LAN deployment, served
-     at the root path.
+   - `http://192.168.1.81:8500/api/drive/oauth/callback` — LAN deployment,
+     served at the root path.
 
    Add the URIs exactly as written (scheme, host, port and path all matter).
-   The server uses the Funnel URI by default via `DRIVE_OAUTH_REDIRECT_URI`;
-   set that environment variable to the LAN URI when running the connect flow
-   against the LAN deployment. The HTTP/LAN redirect is meant for the
-   unverified, testing-stage setup; if Google rejects a non-HTTPS redirect,
-   use the Funnel HTTPS URI.
+   The server derives the callback URI from the incoming request when
+   `DRIVE_OAUTH_REDIRECT_URI` is unset; set that variable explicitly if a
+   reverse proxy or HTTPS terminator hides the public scheme/host. The HTTP/LAN
+   redirect is meant for the unverified, testing-stage setup; if Google rejects
+   a non-HTTPS redirect, use the Funnel HTTPS URI.
 
 5. Note the client ID and client secret. They are supplied to the server only
    as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.

@@ -5,7 +5,7 @@ member) works in a team. Your team lead posts documented work called **gigs**;
 you claim one, work on it with a small group, and see your contribution show up
 on the leaderboard and in your badges and certificates.
 
-Nothing here needs manages or Google Drive know-how. All files and links stay
+Nothing here needs managing or Google Drive know-how. All files and links stay
 inside Questboard — you never handle Drive folders or file IDs yourself.
 
 ## 1. Join with a code
