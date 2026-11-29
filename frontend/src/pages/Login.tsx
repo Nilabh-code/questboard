@@ -7,6 +7,7 @@ import { isDemoMode, setDemoToken } from '../lib/demo'
 import { setDemoUserId } from '../lib/session'
 import { ROUTES } from '../lib/tokens'
 import { withBase } from '../lib/basePath'
+import { isGoogleEnabled, signInWithGoogleNow } from '../lib/google'
 import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../state/AuthContext'
 
@@ -46,7 +47,27 @@ function DemoSignIn() {
   return (
     <>
       <h2 className="font-display text-2xl tracking-[-0.03em]">Welcome</h2>
-      <p className="mt-3 text-sm leading-relaxed opacity-60">Sign in with your demo credentials.</p>
+      <p className="mt-3 text-sm leading-relaxed opacity-60">
+        {isGoogleEnabled() ? 'Sign in with Google, or use the demo credentials below.' : 'Sign in with your demo credentials.'}
+      </p>
+      {isGoogleEnabled() && (
+        <>
+          <Button
+            className="mt-6 w-full"
+            onClick={() => {
+              signInWithGoogleNow()
+            }}
+          >
+            <Chrome aria-hidden="true" className="h-4 w-4" />
+            Continue with Google
+          </Button>
+          <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-[0.18em] opacity-50">
+            <span className="h-px flex-1 bg-ink/20" />
+            or demo login
+            <span className="h-px flex-1 bg-ink/20" />
+          </div>
+        </>
+      )}
       <form onSubmit={handleSubmit} className="mt-8 space-y-5">
         <Field label="User ID" htmlFor="demo-user-id">
           <input

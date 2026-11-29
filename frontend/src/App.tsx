@@ -5,6 +5,7 @@ import AuthCallback from './pages/AuthCallback'
 import CreateTeam from './pages/CreateTeam'
 import Dashboard from './pages/Dashboard'
 import JoinTeam from './pages/JoinTeam'
+import GoogleCallback from './pages/GoogleCallback'
 import Layout from './pages/Layout'
 import Login from './pages/Login'
 import { AuthProvider, useAuth } from './state/AuthContext'
@@ -34,6 +35,7 @@ export default function App() {
           <Routes>
             <Route path={ROUTES.login} element={<Login />} />
             <Route path={ROUTES.callback} element={<AuthCallback />} />
+            <Route path="/auth/google" element={<GoogleCallback />} />
             <Route path={ROUTES.dashboard} element={withLayout(<Dashboard />)} />
             <Route path={ROUTES.createTeam} element={withLayout(<CreateTeam />)} />
             <Route path={ROUTES.joinTeam} element={withLayout(<JoinTeam />)} />

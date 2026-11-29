@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from supabase import Client
 
-from . import auth_demo
+from . import auth_demo, auth_google
 from .config import Settings, settings
 from .db import get_client
 from .demo_store import DemoStore
@@ -12,6 +12,10 @@ from .routers import include_routers
 class LoginRequest(BaseModel):
     user_id: str
     password: str
+
+
+class GoogleTokenRequest(BaseModel):
+    id_token: str
 
 
 def create_app(
@@ -34,6 +38,14 @@ def create_app(
         )
         if result is None:
             raise HTTPException(status_code=401, detail="invalid credentials")
+        return result
+
+    @app.post("/api/auth/google")
+    def google_login(payload: GoogleTokenRequest) -> dict:
+        """Exchange a verified Google ID token for a Questboard demo token."""
+        result = auth_google.exchange_id_token(app.state.client, payload.id_token)
+        if result is None:
+            raise HTTPException(status_code=401, detail="invalid google token")
         return result
 
     return app
