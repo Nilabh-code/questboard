@@ -1,9 +1,11 @@
 /** Team administration: members, roles, categories and the join code. */
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Navigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { CategoryOut, MemberOut, RoleIn, RoleOut } from '../api/types'
 import { Button, Card, Field, Input, Notice, RoleChip, safeHex } from '../components/ui'
+import { ROUTES } from '../lib/tokens'
 import { useTeam } from '../state/TeamContext'
 
 type Tab = 'Members' | 'Roles' | 'Categories'
@@ -12,7 +14,8 @@ const powers = ['manage_members', 'manage_roles', 'post_gig', 'post_quest', 'rev
 const emptyDraft: RoleIn = { name: '', colour: '#2A9D8F', icon: 'shield', powers: [], category_ids: [] }
 
 export default function Admin() {
-  const { team, canManage, setTeam } = useTeam()
+  const { team, canManage, canManageMembers, setTeam } = useTeam()
+  const allowed = canManageMembers ?? canManage ?? false
   const teamId = team?.team_id ?? ''
   const [tab, setTab] = useState<Tab>('Members')
   const [members, setMembers] = useState<MemberOut[]>([])
@@ -27,6 +30,7 @@ export default function Admin() {
 
   useEffect(() => {
     let active = true
+    if (!allowed || !teamId) return () => { active = false }
     void api<MemberOut[]>(`/api/teams/${teamId}/members`)
       .then((rows) => { if (active) setMembers(rows) })
       .catch(() => { if (active) setMembers([]) })
@@ -37,7 +41,7 @@ export default function Admin() {
       .then((rows) => { if (active) setCategories(rows) })
       .catch(() => { if (active) setCategories([]) })
     return () => { active = false }
-  }, [teamId])
+  }, [teamId, allowed])
 
   const roleNames = useMemo(
     () => Object.fromEntries(roles.map((role) => [role.role_id, role])),
@@ -110,6 +114,9 @@ export default function Admin() {
   const pending = members.filter((member) => member.status !== 'active')
   const active = members.filter((member) => member.status === 'active')
 
+  // Non-managers are redirected before any member projection is rendered.
+  if (!allowed) return <Navigate to={ROUTES.dashboard} replace />
+
   return (
     <section>
       <p className="font-display text-sm opacity-60">Team administration</p>
@@ -122,7 +129,7 @@ export default function Admin() {
 
       {error && <div className="mt-8 max-w-xl"><Notice tone="vermilion">{error}</Notice></div>}
 
-      {team && canManage && (
+      {allowed && team && (
         <div className="mt-10 flex flex-wrap items-end gap-6 border border-ink p-6">
           <div>
             <span className="qb-label">Join code</span>

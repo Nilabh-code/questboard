@@ -9,17 +9,23 @@ import { useTeam } from '../state/TeamContext'
 
 const nav = [
   { to: ROUTES.dashboard, label: 'Overview', number: '01' },
-  { to: ROUTES.createTeam, label: 'Create a team', number: '02' },
-  { to: ROUTES.joinTeam, label: 'Join with code', number: '03' },
-  { to: ROUTES.admin, label: 'Team admin', number: '04' },
-  { to: ROUTES.gigs, label: 'Gigs', number: '05' },
-  { to: ROUTES.leaderboard, label: 'Leaderboard', number: '06' },
-  { to: ROUTES.showcase, label: 'Showcase', number: '07' },
+  { to: ROUTES.gigs, label: 'Gigs', number: '02' },
+  { to: ROUTES.guide, label: 'Guide', number: '03' },
+  { to: ROUTES.leaderboard, label: 'Leaderboard', number: '04' },
+  { to: ROUTES.showcase, label: 'Showcase', number: '05' },
+]
+
+/** Management links are capability-gated in the UI and on the server. */
+const managerNav = [
+  { to: ROUTES.createTeam, label: 'Create a team', number: '06' },
+  { to: ROUTES.joinTeam, label: 'Join with code', number: '07' },
+  { to: ROUTES.admin, label: 'Team admin', number: '08' },
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
-  const { team, myRole, canManage, setTeam } = useTeam()
+  const { team, myRole, canManageMembers, canManage, setTeam } = useTeam()
+  const showManagerNav = canManageMembers ?? canManage
 
   function handleSignOut() {
     signOut()
@@ -44,7 +50,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
 
         <nav aria-label="Main navigation" className="qb-nav mt-12">
-          {nav.map((item) => (
+          {[...nav, ...(showManagerNav ? managerNav : [])].map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -66,7 +72,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <div className="mt-4">
               <RoleChip name={myRole.name} colour={myRole.colour} />
             </div>
-            {canManage && team?.code && (
+            {showManagerNav && team?.code && (
               <div className="mt-6">
                 <span className="qb-label">Team code</span>
                 <div className="qb-code mt-2">{team.code}</div>
