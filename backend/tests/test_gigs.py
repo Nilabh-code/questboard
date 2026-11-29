@@ -35,6 +35,10 @@ from app.services.gigs import (  # noqa: E402
 from app.services.roles import RoleIn, create_role  # noqa: E402
 from app.services.scoring import compute_approval_ledger, score_totals  # noqa: E402
 
+DEADLINE = "2027-03-01T17:00:00Z"
+ON_TIME = "2027-03-01T16:00:00Z"
+OVERDUE = "2027-03-02T09:00:00Z"
+
 
 def _user(user_id: str, team_id: str, role_id: str, powers=None, categories=None, **kw):
     return AuthUser(
@@ -170,9 +174,12 @@ def test_happy_path_create_list_claim_version_submit_approve_leaderboard(world):
     approved = approve_group(client, world["reviewer"], gig["id"], group["id"], "Looks good")
     assert approved["decision"] == "approve"
     ledger = _rows(client, "points_ledger", gig_id=gig["id"])
-    assert len(ledger) == 1 and ledger[0]["amount"] == 100
+    # Corrected spec: the 100 base plus the 10 on-time bonus go to the sole member.
+    assert ledger and all(row["recipient_id"] == "alice" for row in ledger)
+    assert score_totals(ledger) == {"alice": 110}
+    assert sum(int(row["amount"]) for row in ledger) == 110
     board = public_leaderboard(client, world["team_id"])
-    assert board[0] == {"user_id": "alice", "name": "Alice", "points": 100, "rank": 1}
+    assert board[0] == {"user_id": "alice", "name": "Alice", "points": 110, "rank": 1}
     assert [row["gig_id"] for row in list_showcase(client, world["poster"], world["team_id"])] == [gig["id"]]
 
 
@@ -238,7 +245,7 @@ def test_request_changes_increments_revisions_and_penalises_after_first(world):
     client = world["client"]
     gig = create_gig(client, world["poster"], _payload(world))
     group = claim_gig(client, world["alice"], gig["id"])
-    # One group with two members so the 100 base splits 50/50.
+    # Two members split the 100 base (50/50) and the 10 on-time bonus (5/5).
     client.table("group_members").insert(
         {"group_id": group["id"], "user_id": "bob"}
     ).execute()
@@ -250,8 +257,8 @@ def test_request_changes_increments_revisions_and_penalises_after_first(world):
     submit_group(client, world["alice"], gig["id"], group["id"])
     approve_group(client, world["reviewer"], gig["id"], group["id"], "done")
     totals = score_totals(_rows(client, "points_ledger", gig_id=gig["id"]))
-    # The frozen Task 1 vector pins 39 each for two revisions.
-    assert totals == {"alice": 39, "bob": 39}
+    # Corrected spec: 55 each on time, minus 10 for the second change request.
+    assert totals == {"alice": 45, "bob": 45}
 
 
 def test_overdue_gig_applies_flat_minus_sixty(world):
@@ -262,9 +269,19 @@ def test_overdue_gig_applies_flat_minus_sixty(world):
         _payload(world, deadline="2026-01-01T00:00:00Z"),
     )
     group = claim_gig(client, world["alice"], gig["id"])
+    for user_id in ("bob", "poster", "techie"):
+        client.table("group_members").insert(
+            {"group_id": group["id"], "user_id": user_id}
+        ).execute()
     submit_group(client, world["alice"], gig["id"], group["id"])
     approve_group(client, world["reviewer"], gig["id"], group["id"], "late but accepted")
-    assert score_totals(_rows(client, "points_ledger", gig_id=gig["id"])) == {"alice": 40}
+    # Corrected spec: 25 base each after the split, then a flat -60 per member.
+    assert score_totals(_rows(client, "points_ledger", gig_id=gig["id"])) == {
+        "alice": -35,
+        "bob": -35,
+        "poster": -35,
+        "techie": -35,
+    }
 
 
 def test_foreign_team_leaderboard_is_public_only(world, client):
@@ -327,4 +344,41 @@ def test_scoring_helper_signature_is_consumed_verbatim(world):
         revision_count=0,
         actor_id="reviewer",
     )
-    assert score_totals(rows) == {"a": 50, "b": 50}
+    # Two recipients: 50 base + 5 on-time bonus each.
+    assert score_totals(rows) == {"a": 55, "b": 55}
+
+
+@pytest.mark.parametrize(
+    "recipients, submitted_at, revision_count, expected",
+    [
+        (
+            ["u5", "u4", "u3", "u2", "u1"],
+            ON_TIME,
+            0,
+            {"u1": 22, "u2": 22, "u3": 22, "u4": 22, "u5": 22},
+        ),
+        (["c", "a", "b"], ON_TIME, 0, {"a": 38, "b": 36, "c": 36}),
+        (
+            ["d", "c", "b", "a"],
+            OVERDUE,
+            0,
+            {"a": -35, "b": -35, "c": -35, "d": -35},
+        ),
+        (["b", "a"], ON_TIME, 2, {"a": 45, "b": 45}),
+        (["b", "a"], ON_TIME, 3, {"a": 35, "b": 35}),
+    ],
+)
+def test_controller_ruling_scoring_vectors_are_consumed_verbatim(
+    world, recipients, submitted_at, revision_count, expected
+):
+    rows = compute_approval_ledger(
+        gig_id="g",
+        group_id="grp",
+        team_id=world["team_id"],
+        recipients=recipients,
+        deadline=DEADLINE,
+        submitted_at=submitted_at,
+        revision_count=revision_count,
+        actor_id="reviewer",
+    )
+    assert score_totals(rows) == expected
