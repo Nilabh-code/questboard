@@ -30,6 +30,7 @@ Owns only:
 - `backend/app/routers/drive.py`
 - `backend/app/config.py`
 - `backend/app/storage.py`
+- `backend/app/services/attachments.py`
 - `backend/supabase/migrations/0005_per_team_drive_client.sql`
 - `backend/tests/**`
 - `docs/GOOGLE_DRIVE_SETUP.md`
