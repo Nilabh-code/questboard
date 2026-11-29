@@ -12,6 +12,7 @@ from .routers import include_routers
 
 class GoogleTokenRequest(BaseModel):
     id_token: str
+    nonce: str | None = None
 
 
 def create_app(
@@ -33,7 +34,8 @@ def create_app(
         result = auth_google.exchange_id_token(
             app.state.client,
             payload.id_token,
-            getattr(app.state.settings, "jwt_secret", None),
+            nonce=payload.nonce,
+            secret=getattr(app.state.settings, "jwt_secret", None),
         )
         if result is None:
             raise HTTPException(status_code=401, detail="invalid google token")

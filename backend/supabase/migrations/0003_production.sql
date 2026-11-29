@@ -309,7 +309,7 @@ create index if not exists idx_certificates_gig_id on public.certificates (gig_i
 create index if not exists idx_attachments_token on public.attachments (token);
 create unique index if not exists attachments_token_unique on public.attachments (token);
 create index if not exists idx_attachments_team_id on public.attachments (team_id);
-create index if not exists idx_attachments_user_id on public.attachments (uploader_id);
+create index if not exists idx_attachments_user_id on public.attachments (uploaded_by);
 
 -- ---------------------------------------------------------------------------
 -- Row level security on every app table

@@ -25,7 +25,8 @@ pytestmark = pytest.mark.filterwarnings("ignore:The HMAC key is")
 
 CLIENT_ID = "production-client.apps.googleusercontent.com"
 SECRET = "production-test-secret-that-is-long-enough-for-hs256"
-USER_ID = "google_sub-123"
+USER_ID = "11111111-1111-4111-8111-111111111111"
+NONCE = "browser-nonce-123"
 
 
 def _settings() -> SimpleNamespace:
@@ -41,6 +42,7 @@ def _claims(**overrides: object) -> dict:
         "aud": CLIENT_ID,
         "iss": "https://accounts.google.com",
         "sub": "sub-123",
+        "nonce": NONCE,
         "email": "student@example.com",
         "email_verified": "true",
         "name": "Student",
@@ -63,6 +65,7 @@ def _stub_tokeninfo(monkeypatch: pytest.MonkeyPatch, claims: dict | None, *, sta
     monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT_ID)
     monkeypatch.delenv("QB_GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.setattr(auth_google.httpx, "get", fake_get)
+    auth_google._used_nonces.clear()
     return seen
 
 
@@ -97,7 +100,7 @@ def test_demo_login_endpoint_is_absent_in_production(client):
 def test_google_exchange_rejects_unverified_tokens(client, monkeypatch, claims, status, error):
     _stub_tokeninfo(monkeypatch, claims, status=status, error=error)
 
-    response = _app(client).post("/api/auth/google", json={"id_token": "bad-token"})
+    response = _app(client).post("/api/auth/google", json={"id_token": "bad-token", "nonce": NONCE})
     assert response.status_code == 401
     assert response.json()["detail"] == "invalid google token"
     assert client.tables.get("users", []) == []
@@ -107,25 +110,24 @@ def test_google_exchange_creates_supabase_user_and_returns_app_jwt(client, monke
     seen = _stub_tokeninfo(monkeypatch, _claims())
     api = _app(client)
 
-    response = api.post("/api/auth/google", json={"id_token": "valid-google-token"})
+    response = api.post("/api/auth/google", json={"id_token": "valid-google-token", "nonce": NONCE})
     assert response.status_code == 200, response.text
     body = response.json()
     assert seen == ["valid-google-token"]
-    assert body["user_id"] == USER_ID
+    assert body["user_id"]
     assert body["email"] == "student@example.com"
     assert body["name"] == "Student"
     assert "server-side-only-key" not in response.text
 
     claims = jwt.decode(body["access_token"], SECRET, algorithms=["HS256"])
-    assert claims["sub"] == USER_ID
+    assert claims["sub"] == body["user_id"]
     assert claims["email"] == "student@example.com"
     assert claims["exp"] > datetime.now(timezone.utc).timestamp()
 
-    rows = client.table("users").select("*").eq("id", USER_ID).execute()["data"]
+    rows = client.table("users").select("*").eq("email", "student@example.com").execute()["data"]
     assert len(rows) == 1
-    assert rows[0]["id"] == rows[0]["user_id"] == USER_ID
+    assert rows[0]["id"] == body["user_id"]
     assert rows[0]["email"] == "student@example.com"
-    assert rows[0]["status"] == "pending"
     assert "password_hash" not in rows[0]
     assert "salt" not in rows[0]
     assert client.tables.get("demo_tokens", []) == []
@@ -134,7 +136,7 @@ def test_google_exchange_creates_supabase_user_and_returns_app_jwt(client, monke
     user = verify_bearer(body["access_token"], client, SECRET)
     assert user is not None
     assert (user.user_id, user.email, user.team_id, user.status) == (
-        USER_ID,
+        body["user_id"],
         "student@example.com",
         "",
         "pending",
@@ -145,21 +147,25 @@ def test_google_exchange_creates_supabase_user_and_returns_app_jwt(client, monke
 def test_google_exchange_reuses_existing_supabase_user(client, monkeypatch):
     _stub_tokeninfo(monkeypatch, _claims())
     client.table("users").insert(
-        {"id": USER_ID, "user_id": USER_ID, "email": "old@example.com"}
+        {"id": USER_ID, "email": "student@example.com", "name": "Old"}
     ).execute()
     api = _app(client)
 
-    response = api.post("/api/auth/google", json={"id_token": "valid-google-token"})
+    response = api.post("/api/auth/google", json={"id_token": "valid-google-token", "nonce": NONCE})
     assert response.status_code == 200, response.text
+    assert response.json()["user_id"] == USER_ID
     rows = client.table("users").select("*").eq("id", USER_ID).execute()["data"]
     assert len(rows) == 1
     assert rows[0]["email"] == "student@example.com"
+    assert rows[0]["name"] == "Student"
 
 
 def test_app_jwt_resolves_membership_role_and_category_grants(client, monkeypatch):
     _stub_tokeninfo(monkeypatch, _claims())
     api = _app(client)
-    token = api.post("/api/auth/google", json={"id_token": "valid-google-token"}).json()["access_token"]
+    response = api.post("/api/auth/google", json={"id_token": "valid-google-token", "nonce": NONCE})
+    token = response.json()["access_token"]
+    subject = response.json()["user_id"]
 
     client.table("teams").insert({"id": "t1", "name": "Team"}).execute()
     client.table("roles").insert(
@@ -175,7 +181,7 @@ def test_app_jwt_resolves_membership_role_and_category_grants(client, monkeypatc
         {"id": "rc1", "role_id": "r1", "category_id": "tech"}
     ).execute()
     client.table("memberships").insert(
-        {"id": "m1", "team_id": "t1", "user_id": USER_ID, "role_id": "r1", "status": "active"}
+        {"id": "m1", "team_id": "t1", "user_id": subject, "role_id": "r1", "status": "active"}
     ).execute()
 
     user = verify_bearer(token, client, SECRET)
@@ -192,3 +198,23 @@ def test_demo_tokens_cannot_authenticate_a_production_request(client):
     ).execute()
 
     assert verify_bearer("legacy-demo-token", client, SECRET) is None
+
+
+def test_google_exchange_rejects_wrong_nonce(client, monkeypatch):
+    _stub_tokeninfo(monkeypatch, _claims())
+    response = _app(client).post(
+        "/api/auth/google",
+        json={"id_token": "valid-google-token", "nonce": "different-nonce"},
+    )
+    assert response.status_code == 401
+    assert client.tables.get("users", []) == []
+
+
+def test_google_exchange_rejects_replayed_nonce(client, monkeypatch):
+    _stub_tokeninfo(monkeypatch, _claims())
+    api = _app(client)
+    payload = {"id_token": "valid-google-token", "nonce": NONCE}
+    assert api.post("/api/auth/google", json=payload).status_code == 200
+    replay = api.post("/api/auth/google", json=payload)
+    assert replay.status_code == 401
+    assert len(client.tables["users"]) == 1

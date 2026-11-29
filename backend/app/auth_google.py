@@ -6,6 +6,8 @@ or Supabase Auth provider session is involved.
 """
 
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,6 +19,10 @@ from .config import settings
 TOKEN_TTL = timedelta(hours=24)
 TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+NONCE_TTL_SECONDS = 600
+
+_used_nonces: dict[str, float] = {}
+_nonce_lock = threading.Lock()
 
 
 def configured_client_id() -> str | None:
@@ -32,7 +38,23 @@ def _rows(result: Any) -> list[dict]:
     return [row for row in (data or []) if isinstance(row, dict)]
 
 
-def _verified_claims(id_token: str) -> dict | None:
+def _consume_nonce(nonce: str | None) -> bool:
+    """Bind the verified Google claims to this browser's one-time nonce."""
+    if not isinstance(nonce, str) or not nonce.strip():
+        return False
+    expected = nonce.strip()
+    now = time.time()
+    with _nonce_lock:
+        for key, expires_at in list(_used_nonces.items()):
+            if expires_at <= now:
+                _used_nonces.pop(key, None)
+        if expected in _used_nonces:
+            return False
+        _used_nonces[expected] = now + NONCE_TTL_SECONDS
+    return True
+
+
+def _verified_claims(id_token: str, nonce: str | None) -> dict | None:
     """Return Google's claims only for a token minted for this app."""
     client_id = configured_client_id()
     if not client_id or not id_token:
@@ -56,6 +78,10 @@ def _verified_claims(id_token: str) -> dict | None:
     if claims.get("iss") not in GOOGLE_ISSUERS:
         return None
     if str(claims.get("email_verified", "")).lower() not in ("true", "1"):
+        return None
+    if claims.get("nonce") != (nonce or "").strip():
+        return None
+    if not _consume_nonce(nonce):
         return None
 
     expiry = claims.get("exp")
@@ -93,55 +119,59 @@ def issue_app_token(user_id: str, email: str, secret: str | None = None) -> str:
     )
 
 
+def _user_by_email(client: Any, email: str) -> dict | None:
+    rows = _rows(
+        client.table("users")
+        .select("id,email,name")
+        .eq("email", email)
+        .execute()
+    )
+    return rows[0] if rows else None
+
+
 def exchange_id_token(
-    client: Any, id_token: str, secret: str | None = None
+    client: Any,
+    id_token: str,
+    *,
+    nonce: str | None = None,
+    secret: str | None = None,
 ) -> dict | None:
-    """Return the app token bundle for a valid Google ID token, else None.
+    """Return the app token bundle for a verified Google ID token.
 
     The Google identity is provisioned as a regular `users` row in Supabase;
-    role and category grants still come from membership rows on later requests.
+    its UUID primary key becomes the app JWT subject. Role and category grants
+    still come from membership rows on later requests.
     """
-    claims = _verified_claims(id_token)
+    claims = _verified_claims(id_token, nonce)
     if claims is None:
         return None
 
-    subject = claims["sub"]
     email = claims["email"]
     name = claims.get("name") or email.split("@", 1)[0]
-    user_id = f"google_{subject}"
-    table = client.table("users")
-    existing = _rows(table.select("*").eq("id", user_id).execute())
-    if not existing:
-        existing = _rows(table.select("*").eq("user_id", user_id).execute())
-
-    profile = {
-        "user_id": user_id,
-        "email": email,
-        "name": name,
-    }
-    if existing:
-        client.table("users").update(profile).eq("id", user_id).execute()
+    user = _user_by_email(client, email)
+    if user is None:
+        inserted = _rows(
+            client.table("users").insert({"email": email, "name": name}).execute()
+        )
+        user = inserted[0] if inserted else _user_by_email(client, email)
     else:
-        client.table("users").insert(
-            {
-                "id": user_id,
-                **profile,
-                "team_id": "",
-                "status": "pending",
-                "role_id": "",
-                "powers": [],
-                "category_ids": [],
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-        ).execute()
+        client.table("users").update({"name": name}).eq("id", user["id"]).execute()
+
+    user_id = user.get("id") if user else None
+    if not user_id:
+        return None
 
     return {
-        "access_token": issue_app_token(user_id, email, secret),
+        "access_token": issue_app_token(str(user_id), email, secret),
         "token_type": "bearer",
-        "user_id": user_id,
+        "user_id": str(user_id),
         "email": email,
         "name": name,
     }
 
 
-__all__ = ["configured_client_id", "exchange_id_token", "issue_app_token"]
+__all__ = [
+    "configured_client_id",
+    "exchange_id_token",
+    "issue_app_token",
+]

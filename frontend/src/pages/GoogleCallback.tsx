@@ -18,12 +18,12 @@ export default function GoogleCallback() {
         const idToken = fragment.get('id_token')
         if (!idToken) throw new Error('Google did not return an ID token')
 
-        consumeGoogleNonce()
+        const nonce = consumeGoogleNonce()
 
         const response = await fetch(withBase('/api/auth/google'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id_token: idToken }),
+          body: JSON.stringify({ id_token: idToken, nonce }),
         })
         if (!response.ok) throw new Error(`Google sign-in failed (${response.status})`)
 

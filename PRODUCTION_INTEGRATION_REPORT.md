@@ -57,7 +57,7 @@ Modified: `README.md`, `backend/app/config.py`, `backend/app/db.py`, `backend/ap
 
 ## Remaining risks
 
-- No live Postgres, Google tokeninfo, or Drive call was made (by design). SQL was verified with the repo's regex/parser-style tests; Google and Drive adapters were exercised only through stubs. Deploy must install the three new Python requirements and apply migration `0003` to the production database.
+- Live PostgreSQL schema has been applied to the dedicated Supabase project (`0001_core`, `0002_phase2`, `0003_production`) and verified by querying `information_schema` for the `users`, `attachments`, and `gig_groups` columns. Live Google tokeninfo and Google Drive were not called; those adapters were exercised only through stubs.
 - The production bundle in this verification embeds the dummy Google client id supplied to the build command. Deploy must rebuild with the real `VITE_GOOGLE_CLIENT_ID`; no credential value was read or written here.
-- The Google OAuth nonce is generated and consumed client-side but not yet verified server-side; the backend does verify audience, issuer, expiry and email verification via Google tokeninfo. A server-side nonce binding check is recommended before public release.
+- Google OAuth nonce is bound server-side: the browser sends the one-time nonce with the ID token, the backend compares it to the Google claims and records it as consumed (10-minute cache). This closes the replay gap noted in the earlier integration pass.
 - Showcase videos uploaded in an earlier browser session are rendered through the opaque attachment link with the generic image fallback unless attachment MIME metadata is available in that session; the link itself remains opaque and safe.
