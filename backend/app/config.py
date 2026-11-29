@@ -18,6 +18,11 @@ def _env(*names: str) -> AliasChoices:
     return AliasChoices(*names)
 
 
+DEFAULT_DRIVE_OAUTH_REDIRECT_URI = (
+    "https://pi.tailcb8887.ts.net:10000/questboard/api/drive/callback"
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="QB_", populate_by_name=True)
 
@@ -43,6 +48,16 @@ class Settings(BaseSettings):
     google_client_id: str | None = Field(
         default=None, validation_alias=_env("GOOGLE_CLIENT_ID", "QB_GOOGLE_CLIENT_ID")
     )
+    google_client_secret: str | None = Field(
+        default=None,
+        validation_alias=_env("GOOGLE_CLIENT_SECRET", "QB_GOOGLE_CLIENT_SECRET"),
+    )
+    drive_oauth_redirect_uri: str = Field(
+        default=DEFAULT_DRIVE_OAUTH_REDIRECT_URI,
+        validation_alias=_env("DRIVE_OAUTH_REDIRECT_URI", "QB_DRIVE_OAUTH_REDIRECT_URI"),
+    )
+    # Legacy service-account settings are accepted by the config parser for
+    # deployment compatibility, but Drive operations use the team OAuth grant.
     google_drive_service_account_json: str | None = Field(
         default=None,
         validation_alias=_env(

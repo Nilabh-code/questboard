@@ -202,8 +202,10 @@ def test_final_migration_has_fks_indexes_and_rls_on_all_app_tables():
 
 
 def test_final_migration_covers_service_table_names():
-    sql = (MIGRATIONS / "0003_production.sql").read_text(encoding="utf-8")
-    declared = set(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", sql.lower()))
+    sql_files = (MIGRATIONS / "0003_production.sql", MIGRATIONS / "0004_issue2_drive_guide.sql")
+    declared = set()
+    for path in sql_files:
+        declared.update(re.findall(r"create\s+table\s+if\s+not\s+exists\s+public\.(\w+)", path.read_text(encoding="utf-8").lower()))
     used = set()
     for path in (BACKEND / "app").rglob("*.py"):
         used.update(re.findall(r'\.table\(["\'](\w+)["\']\)', path.read_text(encoding="utf-8")))

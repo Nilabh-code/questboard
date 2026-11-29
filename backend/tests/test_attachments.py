@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import storage as storage_module  # noqa: E402
 from app.config import settings  # noqa: E402
+from app.drive_oauth import SCOPE, encrypt_token  # noqa: E402
 from app.routers import attachments as attachments_router  # noqa: E402
 from app.routers import include_routers  # noqa: E402
 
@@ -65,6 +66,19 @@ def seeded(client):
         client.table("users").insert(
             {"id": user_id, "email": email, "name": user_id}
         ).execute()
+
+    client.table("teams").insert(
+        {"id": TEAM_A, "name": "Team A", "drive_folder_id": FOLDER_ID, "drive_status": "connected"}
+    ).execute()
+    client.table("team_drive_connections").insert(
+        {
+            "team_id": TEAM_A,
+            "encrypted_refresh_token": encrypt_token("unit-test-refresh-token", settings.jwt_secret),
+            "scope": SCOPE,
+            "email": "admin@example.com",
+            "connected_by": "admin",
+        }
+    ).execute()
 
     for role_id, team_id, powers, owner in (
         ("role-admin", TEAM_A, ["admin"], True),
@@ -292,36 +306,37 @@ def test_storage_uploads_to_private_folder_without_sharing(monkeypatch):
 
 
 def test_drive_credentials_are_read_from_server_env_only(monkeypatch):
-    credentials_path = "/srv/secrets/service-account.json"
-    monkeypatch.setenv(storage_module.CREDENTIALS_ENV, credentials_path)
-    monkeypatch.setenv(storage_module.FOLDER_ENV, FOLDER_ID)
-
+    monkeypatch.setenv(storage_module.CLIENT_ID_ENV, "test-oauth-client-id")
+    monkeypatch.setenv(storage_module.CLIENT_SECRET_ENV, "test-oauth-client-secret")
     seen = {}
 
     class _Credentials:
-        @staticmethod
-        def from_service_account_file(path, scopes=None):
-            seen["path"] = path
-            seen["scopes"] = list(scopes or [])
-            return "creds"
+        def __init__(self, **kwargs):
+            seen["credentials"] = kwargs
 
     def fake_build(service, version, credentials=None, cache_discovery=None):
+        seen["built_credentials"] = credentials
         seen["build"] = (service, version, credentials, cache_discovery)
         return "drive-service"
 
     monkeypatch.setattr(
         storage_module,
         "_drive_dependencies",
-        lambda: (type("SA", (), {"Credentials": _Credentials}), fake_build, _FakeMediaUpload),
+        lambda: (_Credentials, fake_build, _FakeMediaUpload),
     )
-    assert storage_module.build_drive_service() == "drive-service"
-    assert seen["path"] == credentials_path
-    assert "https://www.googleapis.com/auth/drive.file" in seen["scopes"]
-    assert seen["build"] == ("drive", "v3", "creds", False)
+    assert storage_module.build_drive_service("test-team-refresh-token") == "drive-service"
+    credentials = seen["credentials"]
+    assert credentials["refresh_token"] == "test-team-refresh-token"
+    assert credentials["client_id"] == "test-oauth-client-id"
+    assert credentials["client_secret"] == "test-oauth-client-secret"
+    assert SCOPE in credentials["scopes"]  # full Drive scope, never drive.file
+    assert seen["build"] == ("drive", "v3", seen["built_credentials"], False)
 
 
 def test_missing_drive_configuration_fails_closed(monkeypatch):
-    monkeypatch.delenv(storage_module.CREDENTIALS_ENV, raising=False)
-    monkeypatch.delenv(storage_module.FOLDER_ENV, raising=False)
+    monkeypatch.delenv(storage_module.CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(storage_module.CLIENT_SECRET_ENV, raising=False)
     with pytest.raises(RuntimeError):
-        storage_module.build_drive_service()
+        storage_module.build_drive_service("test-team-refresh-token")
+    with pytest.raises(RuntimeError):
+        storage_module.build_drive_service("")

@@ -1,14 +1,13 @@
 """Attachment HTTP endpoints (prefix ``/api/attachments``).
 
 Students only ever see opaque Questboard tokens. Drive file ids, folder ids and
-share URLs stay server-side: uploads use a private service-account folder and
-downloads are proxied after an active-team-membership check. The app's client
+share URLs stay server-side: uploads use the team's private OAuth-authorized
+folder and downloads are proxied after an active-team-membership check. The app's client
 (``get_db_client`` -> ``get_client()`` in production) owns the attachment rows.
 """
 
 from __future__ import annotations
 
-import secrets
 from typing import Any
 
 from fastapi import (
@@ -24,8 +23,13 @@ from fastapi import (
 )
 
 from ..db import get_client
-from ..deps import AuthUser, get_current_user, require_team
-from ..storage import DEFAULT_MIME_TYPE, get_drive, safe_filename
+from ..deps import AuthUser, get_current_user
+from ..drive_oauth import app_settings, drive_secret
+from ..services.attachments import (
+    drive_for_attachment,
+    store_private_attachment,
+)
+from ..storage import DEFAULT_MIME_TYPE, get_drive
 
 attachments_router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -70,50 +74,24 @@ def _is_staff(user: AuthUser) -> bool:
 
 @attachments_router.post("", status_code=status.HTTP_201_CREATED)
 async def upload_attachment(
+    request: Request,
     file: UploadFile = File(...),
     team_id: str | None = Form(default=None),
     user: AuthUser = Depends(get_current_user),
     client: Any = Depends(db_client),
 ) -> dict[str, str]:
     """Store an uploaded file privately and return only an opaque reference."""
-    own_team = require_team(user)
-    target_team = team_id or own_team
-    if target_team != own_team:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Cannot upload to another team",
-        )
-
-    data = await file.read()
-    name = safe_filename(file.filename)
-    mime_type = (file.content_type or DEFAULT_MIME_TYPE).split(";")[0].strip()
-    mime_type = mime_type or DEFAULT_MIME_TYPE
-
-    # Drive identifiers never leave this function: only the opaque token does.
-    drive_file_id = get_drive().upload(name, mime_type, data, team_id=target_team)
-    token = secrets.token_urlsafe(32)
-    result = client.table("attachments").insert(
-        {
-            "token": token,
-            "team_id": target_team,
-            "drive_file_id": drive_file_id,
-            "name": name,
-            "mime_type": mime_type,
-            "size": len(data),
-            "uploaded_by": user.user_id,
-        }
-    ).execute()
-    if not _rows(result):
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not store attachment",
-        )
-    return {
-        "token": token,
-        "name": name,
-        "mime_type": mime_type,
-        "url": f"/api/attachments/{token}",
-    }
+    secret = drive_secret(app_settings(request))
+    return store_private_attachment(
+        client,
+        secret,
+        user,
+        get_drive(),
+        file.filename or "attachment",
+        file.content_type or DEFAULT_MIME_TYPE,
+        await file.read(),
+        team_id=team_id,
+    )
 
 
 @attachments_router.get("/{token}/meta")
@@ -138,6 +116,7 @@ def attachment_metadata(
 @attachments_router.get("/{token}")
 def download_attachment(
     token: str,
+    request: Request,
     user: AuthUser = Depends(get_current_user),
     client: Any = Depends(db_client),
 ) -> Response:
@@ -149,7 +128,9 @@ def download_attachment(
     drive_file_id = row.get("drive_file_id")
     if not drive_file_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
-    content = get_drive().download(str(drive_file_id))
+    secret = drive_secret(app_settings(request))
+    bound_drive = drive_for_attachment(client, secret, str(row.get("team_id") or ""), get_drive())
+    content = bound_drive.download(str(drive_file_id))
     return Response(
         content=content,
         media_type=str(row.get("mime_type") or DEFAULT_MIME_TYPE),

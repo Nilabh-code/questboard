@@ -45,6 +45,12 @@ class FakeTable:
         self._filters.append((column, value))
         return self
 
+    def is_(self, column: str, value: object) -> "FakeTable":
+        """PostgREST's ``is`` filter (used for NULL checks)."""
+        expected = None if value == "null" else value
+        self._filters.append((column, expected))
+        return self
+
     def execute(self) -> dict:
         matches = [
             row for row in self._rows
