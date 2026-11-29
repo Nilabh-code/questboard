@@ -8,10 +8,11 @@ wraps the real Supabase client so every query result supports both the
 
 from typing import Any
 
-from supabase import Client, create_client
+from supabase import Client, create_client  # create_client stays patchable for offline tests
 
 from .config import settings
 from .demo_store import DemoStore
+from .supabase_client import get_production_client
 
 
 class ResultProxy:
@@ -71,7 +72,12 @@ class ClientProxy:
 
 
 def get_client() -> Client | DemoStore | ClientProxy:
-    """Demo mode: SQLite. Otherwise: real Supabase behind a result-shape facade."""
+    """Offline-test SQLite, or the real service-role Supabase client.
+
+    Production has no demo/fallback path: ``get_production_client()`` raises on
+    missing credentials. The ClientProxy keeps result shapes compatible with
+    the existing ``result["data"]`` service convention.
+    """
     if settings.demo_mode:
         return DemoStore(settings.demo_db_path)
-    return ClientProxy(create_client(settings.supabase_url, settings.supabase_service_key))
+    return ClientProxy(get_production_client())
