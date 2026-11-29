@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from './state/AuthContext'
 import { TeamProvider } from './state/TeamContext'
 import { getDemoToken, isDemoMode } from './lib/demo'
 import { ROUTES } from './lib/tokens'
+import { getBasePath } from './lib/basePath'
 
 function RequireSession({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
@@ -29,7 +30,7 @@ export default function App() {
   return (
     <AuthProvider>
       <TeamProvider>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter basename={getBasePath() || undefined} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <Routes>
             <Route path={ROUTES.login} element={<Login />} />
             <Route path={ROUTES.callback} element={<AuthCallback />} />

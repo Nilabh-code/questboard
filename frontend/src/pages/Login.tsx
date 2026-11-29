@@ -6,6 +6,7 @@ import { Button, Field } from '../components/ui'
 import { isDemoMode, setDemoToken } from '../lib/demo'
 import { setDemoUserId } from '../lib/session'
 import { ROUTES } from '../lib/tokens'
+import { withBase } from '../lib/basePath'
 import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../state/AuthContext'
 
@@ -22,7 +23,7 @@ function DemoSignIn() {
     setError(null)
 
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await fetch(withBase('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, password }),

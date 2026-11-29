@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { getDemoToken, isDemoMode } from '../lib/demo'
+import { withBase } from '../lib/basePath'
 
 export class ApiError extends Error {
   constructor(
@@ -31,7 +32,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     headers.set('Content-Type', 'application/json')
   }
 
-  const response = await fetch(`${baseUrl}${path}`, { ...options, headers })
+  const url = baseUrl ? `${baseUrl}${path}` : withBase(path)
+  const response = await fetch(url, { ...options, headers })
   const text = await response.text()
   let payload: unknown = null
   try {
