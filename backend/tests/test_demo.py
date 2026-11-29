@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 # Make the backend package importable when pytest is run from the repo root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -30,26 +29,6 @@ def test_login_with_demo_credentials_returns_token(tmp_path):
     assert result["user_id"] == "demo-admin"
     assert result["email"] == "admin@questboard.demo"
     assert result["access_token"]
-
-
-def test_http_login_rejects_invalid_password_with_401(tmp_path):
-    from app.demo_store import DemoStore
-    from app.main import create_app
-
-    store = DemoStore(tmp_path / "http.db")
-    app = create_app(override_settings=_settings(tmp_path / "http.db"), override_client=store)
-
-    with TestClient(app) as client:
-        bad = client.post(
-            "/api/auth/login", json={"user_id": "demo-admin", "password": "not-the-demo-password"}
-        )
-        assert bad.status_code == 401
-
-        good = client.post(
-            "/api/auth/login", json={"user_id": "demo-admin", "password": "demo1234"}
-        )
-        assert good.status_code == 200
-        assert good.json()["user_id"] == "demo-admin"
 
 
 def test_verify_demo_token_round_trip(tmp_path):

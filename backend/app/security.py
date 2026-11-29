@@ -1,8 +1,9 @@
-"""Supabase JWT verification and loading of the caller's role/category grants.
+"""App JWT verification and loading of the caller's role/category grants.
 
-The service-role key never reaches the browser: the browser sends a Supabase
-Auth JWT, its HS256 signature is checked against the project JWT secret, and
+The service-role key never reaches the browser: the browser sends the app's
+HS256 JWT, its signature is checked against the server-side JWT secret, and
 only then are the user's memberships, role and category grants loaded.
+Demo tokens are never accepted here.
 """
 
 from dataclasses import dataclass, field
@@ -53,7 +54,7 @@ def _first_query(client: Any, table: str, column: str, value: Any) -> dict:
 
 
 def decode_token(token: str, secret: str | None = None) -> dict | None:
-    """Verify an HS256 Supabase JWT; return its claims or None if invalid."""
+    """Verify an app HS256 JWT; return its claims or None if invalid."""
     if not isinstance(token, str) or not token.strip():
         return None
     raw = token.strip()
@@ -78,26 +79,10 @@ def decode_token(token: str, secret: str | None = None) -> dict | None:
 def verify_bearer(token: str, client: Any, secret: str | None = None) -> AuthUser | None:
     """Verify the token and load the caller's team, role and category grants.
 
-    Invalid/expired tokens, unknown users and users without a membership return
-    None. Guards turn that into 401 (dependency) or 403/409 as appropriate.
+    Invalid/expired tokens and unknown users return None. A signed-in user with
+    no membership yet is authenticated with an empty team so they can create a
+    team; team-scoped guards still reject them (409 from require_team).
     """
-    if settings.demo_mode:
-        from .auth_demo import verify_demo_token
-
-        row = verify_demo_token(token, client)
-        if row is None:
-            return None
-        return AuthUser(
-            user_id=row["user_id"],
-            email=row.get("email", ""),
-            team_id=row.get("team_id", ""),
-            status=row.get("status", "pending"),
-            role_id=row.get("role_id", ""),
-            powers=list(row.get("powers") or []),
-            category_ids=list(row.get("category_ids") or []),
-            is_owner=bool(row.get("is_owner")),
-        )
-
     claims = decode_token(token, secret)
     if claims is None:
         return None
@@ -105,13 +90,23 @@ def verify_bearer(token: str, client: Any, secret: str | None = None) -> AuthUse
     user_id = claims["sub"]
     user = _first_query(client, "users", "id", user_id)
     if not user:
+        user = _first_query(client, "users", "user_id", user_id)
+    if not user:
         return None
 
     memberships = _rows(
         client.table("memberships").select("*").eq("user_id", user_id).execute()
     )
     if not memberships:
-        return None
+        return AuthUser(
+            user_id=user_id,
+            email=user.get("email") or claims.get("email") or "",
+            team_id="",
+            status="pending",
+            role_id="",
+            powers=[],
+            category_ids=[],
+        )
     # A caller may belong to more than one team; active membership wins, then
     # pending (which still cannot read team data until approved).
     membership = next(
