@@ -1,6 +1,6 @@
 """Request/response shapes for teams, join codes and membership approval."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class TeamIn(BaseModel):
@@ -12,6 +12,15 @@ class TeamIn(BaseModel):
     # the secret is written to a private file, never returned or stored in DB.
     drive_client_id: str = Field(min_length=1, max_length=500)
     drive_client_secret: str = Field(min_length=1, max_length=500)
+
+    @field_validator("drive_client_id", "drive_client_secret")
+    @classmethod
+    def _non_blank_drive_credential(cls, value: str) -> str:
+        """Reject whitespace-only credentials before any team row is inserted."""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must contain a non-whitespace value")
+        return stripped
 
     @property
     def drive_folder_id(self) -> None:

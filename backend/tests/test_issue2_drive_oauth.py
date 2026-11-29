@@ -173,6 +173,29 @@ def test_team_creation_requires_both_drive_client_fields(app, seeded):
         assert api.post("/api/teams", headers=_headers("new-owner"), json=body).status_code == 422
 
 
+def test_team_creation_rejects_whitespace_credentials_without_side_effects(
+    app, client, tmp_path, monkeypatch
+):
+    """Whitespace credentials must be a 422, not a 500 with an orphan team."""
+    root = tmp_path / "whitespace-tokens"
+    monkeypatch.setenv("QB_DRIVE_TOKEN_DIR", str(root))
+    client.table("users").insert(
+        {"id": "whitespace-owner", "email": "whitespace-owner@example.com"}
+    ).execute()
+    bodies = (
+        {"name": "Blank id", "drive_client_id": "   ", "drive_client_secret": CLIENT_SECRET},
+        {"name": "Blank secret", "drive_client_id": CLIENT_ID, "drive_client_secret": "\t\n "},
+        {"name": "Both blank", "drive_client_id": "  ", "drive_client_secret": "  "},
+    )
+    for body in bodies:
+        response = TestClient(app).post(
+            "/api/teams", headers=_headers("whitespace-owner"), json=body
+        )
+        assert response.status_code == 422, response.text
+    assert client.table("teams").select().execute()["data"] == []
+    assert not root.exists() or list(root.rglob("*")) == []
+
+
 def test_team_creation_writes_client_file_and_never_a_folder(app, seeded):
     seeded.table("users").insert(
         {"id": "new-owner", "email": "new-owner@example.com", "name": "New owner"}

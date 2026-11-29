@@ -16,6 +16,9 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from app import drive_oauth as oauth  # noqa: E402
+from app.schemas import TeamIn  # noqa: E402
+from app.services import create_team as package_create_team  # noqa: E402
+from app.services import teams as teams_module  # noqa: E402
 
 TEAM_A = "team-a"
 TEAM_B = "team-b"
@@ -69,6 +72,51 @@ def test_team_client_and_token_are_isolated_per_team(token_root):
     assert oauth.team_token_exists(TEAM_B) is False
     assert (token_root / "teams" / TEAM_A / "token.json").is_file()
     assert not (token_root / "teams" / TEAM_B / "token.json").exists()
+
+
+def test_package_service_create_team_writes_client_file(client, tmp_path, monkeypatch):
+    """The legacy services.create_team import uses the same Drive wiring."""
+    root = tmp_path / "package-service-tokens"
+    monkeypatch.setenv("QB_DRIVE_TOKEN_DIR", str(root))
+    team = package_create_team(
+        client,
+        "owner-1",
+        TeamIn(
+            name="Package team",
+            drive_client_id=CLIENT_A,
+            drive_client_secret=SECRET_A,
+        ),
+    )
+    client_file = root / "teams" / team.team_id / "oauth_client.json"
+    assert client_file.is_file()
+    assert oauth.team_client(team.team_id) == {
+        "client_id": CLIENT_A,
+        "client_secret": SECRET_A,
+        "redirect_uri": "",
+    }
+
+
+def test_create_team_removes_row_when_client_write_fails(client, tmp_path, monkeypatch):
+    """A failed client write must not leave a team row behind."""
+    root = tmp_path / "failed-tokens"
+    monkeypatch.setenv("QB_DRIVE_TOKEN_DIR", str(root))
+
+    def fail(*args, **kwargs):
+        raise oauth.OAuthError("client write failed")
+
+    monkeypatch.setattr(teams_module, "set_team_client", fail)
+    with pytest.raises(oauth.OAuthError):
+        teams_module.create_team(
+            client,
+            "owner-2",
+            TeamIn(
+                name="Doomed team",
+                drive_client_id=CLIENT_A,
+                drive_client_secret=SECRET_A,
+            ),
+        )
+    assert client.table("teams").select().execute()["data"] == []
+    assert not root.exists() or list(root.rglob("*")) == []
 
 
 @pytest.mark.parametrize("team_id", ["../outside", "a/b", "..", ".", "a\\b", "/absolute", ""])

@@ -54,14 +54,19 @@ def create_team(
     team_id = team["id"]
 
     # Server-only: the client secret is never part of the Supabase row or of
-    # any HTTP response. A failure here must not leave a half-wired team.
-    set_team_client(
-        team_id,
-        data.drive_client_id,
-        data.drive_client_secret,
-        redirect_uri,
-        settings,
-    )
+    # any HTTP response. A failure here must not leave a half-wired team:
+    # compensate by removing the row inserted above and re-raise.
+    try:
+        set_team_client(
+            team_id,
+            data.drive_client_id,
+            data.drive_client_secret,
+            redirect_uri,
+            settings,
+        )
+    except Exception:
+        client.table("teams").delete().eq("id", team_id).execute()
+        raise
 
     role = client.table("roles").insert(
         {

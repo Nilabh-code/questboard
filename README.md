@@ -10,14 +10,19 @@ Google sign-in is the only login. The browser receives a backend-issued app toke
 
 Set these in the server environment only. Never place them in frontend `.env` files or commit their values:
 
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET` (per-team Drive OAuth client secret)
+- `GOOGLE_CLIENT_ID` (browser sign-in only; not a Drive credential)
 - `DRIVE_OAUTH_REDIRECT_URI` (optional; defaults to the Funnel callback URI)
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`
-- `GOOGLE_DRIVE_FOLDER_ID`
 - `QB_JWT_SECRET`
+
+Google Drive has **no** global client ID/secret, service-account JSON or folder
+ID in the server environment. The team creator supplies that team's own Google
+OAuth client ID and secret at team creation, and the team's Drive folder is
+chosen for that team after consent. None of these are predefined on the host.
+Per-team client and token files live under the optional `QB_DRIVE_TOKEN_DIR`
+(default `.tokens`) on the server; they are never committed or sent to the
+browser.
 
 The frontend needs only `VITE_GOOGLE_CLIENT_ID` and, when the API is on another origin, `VITE_API_URL`. See `frontend/.env.example`.
 
@@ -38,9 +43,13 @@ flow, and for what volunteers cannot do.
 
 ## Per-team Google Drive
 
-When creating a team, the owner/admin can fill the optional **"Google Drive
-folder (link or ID)"** field and check **"Connect this Drive now"** (on by
-default) to connect that team's own Drive during creation. Only the folder ID is
+Each team brings its own Google OAuth client. The team creator supplies that
+team's Google client ID and secret when creating the team; there is no global
+Drive client, service account or predefined folder. The secret is written to a
+private per-team file under `QB_DRIVE_TOKEN_DIR` (default `.tokens`), never
+returned to the browser or stored in the database. After OAuth consent, a team
+admin selects the team's private folder via
+`POST /api/teams/{team_id}/drive/folder` (folder link or ID). Only the folder ID is
 stored; no Drive link, ID or token is ever shown to volunteers. See
 [Google Drive setup](docs/GOOGLE_DRIVE_SETUP.md) for the OAuth client, redirect
 URIs, test users, scope, reconnect and secret-rotation details.
