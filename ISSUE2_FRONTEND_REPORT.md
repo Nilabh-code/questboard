@@ -76,3 +76,71 @@ Report: `ISSUE2_FRONTEND_REPORT.md`.
 - No-team users still see create/join cards on the dashboard (they need an entry point), while the sidebar follows the brief strictly and gates those links on `canManageMembers`.
 - Backend endpoints are being implemented in parallel; frontend behaviour was verified with API mocks only, not against a live backend.
 - No controller ruling conflict was encountered against the measured code.
+
+## Fix — Task 2 re-review round 1
+
+Commit SHA: __FIX_SHA__
+Base HEAD before the fix: `b965f20a9825d842209687dba4138e267c0bc9f9` on `issue2/frontend`. The SHA above is recorded by a docs-only follow-up commit because a commit cannot contain its own hash; the code fix itself is in the commit that added this section.
+
+Controller rulings applied:
+
+- `GroupOut` gained additive `member_ids?: string[]`. `Gigs.tsx` "My work" now includes a group when `group.lead_id === userId || group.member_ids?.includes(userId)`, guarded for a null user id. When `member_ids` is absent (older backend), the filter fails closed to leads only.
+- `Guide.tsx` now uses only `Boolean(status?.can_publish)`. `canPublishGuide` and the `useTeam` dependency were removed from the component: a volunteer with `post_gig` power can no longer open the publish form when the server says `can_publish: false`, and the form stays hidden until `/api/guide/status` resolves.
+- No backend, docs, lockfile or env files were changed. No demo mode, fake credentials, Supabase SDK, raw Drive URLs/IDs or secrets in the DOM.
+
+Verification commands and output (run from `frontend/`):
+
+```
+$ npm run check
+> questboard-frontend@0.1.0 check
+> tsc --noEmit -p tsconfig.json
+exit 0
+
+$ npm test -- --run
+> questboard-frontend@0.1.0 test
+> vitest --run
+ ✓ src/tests/team-context.test.tsx (2 tests)
+ ✓ src/tests/session.test.ts (2 tests)
+ ✓ src/tests/basePath.test.ts (2 tests)
+ ✓ src/tests/theme.test.tsx (4 tests)
+ ✓ src/tests/admin.test.tsx (1 test)
+ ✓ src/tests/production-auth.test.tsx (2 tests)
+ ✓ src/tests/dashboard.test.tsx (2 tests)
+ ✓ src/tests/attachments.test.tsx (7 tests)
+ ✓ src/tests/phase2.test.tsx (10 tests)
+ ✓ src/tests/issue2.test.tsx (16 tests)
+ Test Files  10 passed (10)
+      Tests  48 passed (48)
+   Duration  8.48s
+exit 0
+
+$ VITE_DEMO_MODE= VITE_GOOGLE_CLIENT_ID=dummy-client-id npm run build
+> questboard-frontend@0.1.0 build
+> vite build
+vite v5.4.21 building for production...
+✓ 1608 modules transformed.
+dist/index.html                   1.51 kB │ gzip:  0.71 kB
+dist/assets/index-BB0Dv2s1.css   18.73 kB │ gzip:  4.77 kB
+dist/assets/index-BCA0MtNa.js   238.17 kB │ gzip: 73.24 kB
+✓ built in 4.94s
+exit 0
+
+$ grep -rEil "demo mode|fake login|service_role|TOP_SECRET|FOLDER_SECRET|drive.google.com" frontend/dist
+no matches (grep exit 1)
+```
+
+The existing pre-fix `act(...)` warnings in `team-context.test.tsx` and React Router v7 future-flag warnings in other suites remain; none fail the run. Test count rose from 45 to 48.
+
+Files changed in the fix commit:
+
+- `frontend/src/api/types.ts` — additive `member_ids?: string[]` on `GroupOut`.
+- `frontend/src/pages/Gigs.tsx` — "My work" matches leads and non-lead members from `member_ids`; fails closed when the field is absent.
+- `frontend/src/pages/Guide.tsx` — publish form gated solely on server `can_publish`; no `useTeam` import or `canPublishGuide` fallback.
+- `frontend/src/tests/issue2.test.tsx` — new tests: non-lead member appears in My work while leads still appear and member-less/absent groups fail closed; volunteer with `post_gig`/`canPublishGuide` but `can_publish: false` sees no publish form; publish form hidden until status resolves; manager with server `can_publish: true` can still publish multipart.
+- `ISSUE2_FRONTEND_REPORT.md` — this Fix section.
+
+Remaining concerns:
+
+- The `member_ids` field depends on the backend fixer's additive `GET /api/gigs/{gig_id}/groups` projection being deployed; until then, non-lead members still see an empty "My work" (fail-closed by design).
+- Verified with API mocks only; no live backend run.
+- The earlier concerns about role-chip inference, generic Drive callback notices and no-team dashboard entry cards are unchanged.

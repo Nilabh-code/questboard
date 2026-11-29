@@ -144,6 +144,37 @@ test('gigs hide the post form and default to My work for non-managers', async ()
   expect(document.body.innerHTML).not.toContain('drive.google.com')
 })
 
+test('My work includes non-lead members and leads but fails closed without member_ids', async () => {
+  setUserId('u1')
+  const gigs = [
+    gig,
+    { ...gig, id: 'g2', title: 'Member gig' },
+    { ...gig, id: 'g3', title: 'Other people gig' },
+    { ...gig, id: 'g4', title: 'Legacy gig' },
+  ]
+  apiMock.mockImplementation((path: string) => {
+    if (String(path).startsWith('/api/gigs?')) return Promise.resolve(gigs)
+    if (path === '/api/gigs/g1/groups') {
+      return Promise.resolve([{ ...group, member_ids: undefined }])
+    }
+    if (path === '/api/gigs/g2/groups') {
+      return Promise.resolve([{ ...group, id: 'grp2', gig_id: 'g2', lead_id: 'u2', member_ids: ['u2', 'u1'] }])
+    }
+    if (path === '/api/gigs/g3/groups') {
+      return Promise.resolve([{ ...group, id: 'grp3', gig_id: 'g3', lead_id: 'u2', member_ids: ['u2'] }])
+    }
+    if (path === '/api/gigs/g4/groups') {
+      return Promise.resolve([{ ...group, id: 'grp4', gig_id: 'g4', lead_id: 'u3' }])
+    }
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Gigs /></MemoryRouter>)
+  expect(await screen.findByText('Member gig')).toBeTruthy()
+  expect(screen.getByText('Build the site')).toBeTruthy()
+  expect(screen.queryByText('Other people gig')).toBeNull()
+  expect(screen.queryByText('Legacy gig')).toBeNull()
+})
+
 test('reviewers get a Needs your reply filter and can switch to the open board', async () => {
   context.current.canReview = true
   apiMock.mockImplementation((path: string) => {
@@ -230,8 +261,37 @@ test('guide exposes only the opaque proxy path and hides publish from volunteers
   expect(document.body.innerHTML).not.toContain('folder_id')
 })
 
-test('managers can publish a guide file as multipart form data', async () => {
+test('a volunteer with post_gig power cannot see the publish form when the server says no', async () => {
+  context.current.canPostGig = true
   context.current.canPublishGuide = true
+  apiMock.mockImplementation((path: string) => {
+    if (path === '/api/guide/status') return Promise.resolve({ published: false, can_publish: false })
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Guide /></MemoryRouter>)
+  expect(await screen.findByText('The volunteer guide has not been published yet.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /publish guide/i })).toBeNull()
+  expect(screen.queryByLabelText('Guide file')).toBeNull()
+})
+
+test('the publish form stays hidden until the server status resolves', async () => {
+  context.current.canPublishGuide = true
+  let resolveStatus = (_value: { published: boolean; can_publish: boolean }) => {}
+  const pending = new Promise<{ published: boolean; can_publish: boolean }>((resolve) => {
+    resolveStatus = resolve
+  })
+  apiMock.mockImplementation((path: string) =>
+    path === '/api/guide/status' ? pending : Promise.resolve([]),
+  )
+  render(<MemoryRouter><Guide /></MemoryRouter>)
+  expect(screen.getByText('Checking guide availability…')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /publish guide/i })).toBeNull()
+  await act(async () => { resolveStatus({ published: false, can_publish: true }) })
+  expect(await screen.findByRole('button', { name: /publish guide/i })).toBeTruthy()
+})
+
+test('managers can publish a guide file when the server allows it', async () => {
+  manager() // no client-derived canPublishGuide; only /api/guide/status can open the form
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (path === '/api/guide/status') return Promise.resolve({ published: true, can_publish: true })
     if (path === '/api/guide/publish' && options?.method === 'POST') {

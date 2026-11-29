@@ -119,6 +119,8 @@ export type GroupOut = {
   gig_id: string
   team_id: string
   lead_id?: string
+  /** Additive read-scoped projection of group_members; absent means fail closed. */
+  member_ids?: string[]
   name: string
   status: string
   submitted_at?: string | null

@@ -6,7 +6,6 @@ import type { AttachmentOut, GuideStatusOut } from '../api/types'
 import { opaqueToken } from '../components/AttachmentPicker'
 import { Button, Card, Field, Notice, Pill } from '../components/ui'
 import { withBase } from '../lib/basePath'
-import { useTeam } from '../state/TeamContext'
 
 const TOKEN_SHAPE = /^[A-Za-z0-9._~-]+$/
 
@@ -27,7 +26,6 @@ function guidePath(document: AttachmentOut | null): string | null {
 }
 
 export default function Guide() {
-  const { canPublishGuide } = useTeam()
   const [status, setStatus] = useState<GuideStatusOut | null>(null)
   const [document, setDocument] = useState<AttachmentOut | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -66,7 +64,9 @@ export default function Guide() {
     }
   }
 
-  const canPublish = Boolean(status?.can_publish || canPublishGuide)
+  // Server status is authoritative; no client-derived power opens the form,
+  // and a pending status keeps it closed.
+  const canPublish = Boolean(status?.can_publish)
   const published = Boolean(status?.published)
   const href = published ? guidePath(document) : null
 

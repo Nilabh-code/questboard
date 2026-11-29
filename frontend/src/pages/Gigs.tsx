@@ -129,7 +129,13 @@ export default function Gigs() {
   const userId = getUserId()
   const visibleGigs = gigs.filter((gig) => {
     const groups = groupsByGig[gig.id] ?? []
-    if (view === 'mine') return groups.some((group) => group.lead_id === userId)
+    // member_ids is additive and absent on older servers; when it is missing,
+    // fail closed to lead-only matching.
+    if (view === 'mine') {
+      return groups.some((group) =>
+        group.lead_id === userId || Boolean(userId && group.member_ids?.includes(userId)),
+      )
+    }
     if (view === 'review') {
       return groups.some((group) => Boolean(group.submitted_at) && !group.approved_at)
         || /review|submitted/i.test(gig.status)
