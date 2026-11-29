@@ -320,75 +320,121 @@ test('managers can publish a guide file when the server allows it', async () => 
   expect(publish?.[1]?.headers).toBeUndefined()
 })
 
-const folderLink = 'https://drive.google.com/drive/folders/FOLDER_SECRET_123'
-const authorizeUrl = 'https://accounts.example.test/oauth?secret=TOP_SECRET_999'
+const callbackUri = 'https://app.example.test/api/drive/oauth/callback'
+const authorizeUrl = 'https://consent.example.test/authorize'
+const clientIdValue = 'client-id-value'
+const clientSecretValue = 'client-secret-value'
+const folderLinkValue = 'folder-link-value'
 
-test('create team posts the folder field and starts Drive connect by default', async () => {
+test('create team posts the exact Drive client keys and starts consent', async () => {
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    if (path === '/api/drive/oauth/defaults') return Promise.resolve({ redirect_uri: callbackUri })
     if (path === '/api/teams' && options?.method === 'POST') {
       return Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234' })
     }
-    if (path === '/api/teams/t1/drive/connect' && options?.method === 'POST') {
-      return Promise.resolve({ authorize_url: authorizeUrl, redirect_uri: 'https://example.test/callback' })
+    if (path === '/api/drive/connect' && options?.method === 'POST') {
+      return Promise.resolve({ authorize_url: authorizeUrl })
     }
     return Promise.resolve([])
   })
   render(<MemoryRouter initialEntries={['/create-team']}><CreateTeam /></MemoryRouter>)
-  expect(screen.getByLabelText(/google drive folder/i)).toBeTruthy()
-  const checkbox = screen.getByLabelText('Connect this Drive now') as HTMLInputElement
-  expect(checkbox.checked).toBe(true)
+
+  expect(await screen.findByText(callbackUri)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /copy callback uri/i })).toBeTruthy()
+  expect((screen.getByLabelText(/client secret/i) as HTMLInputElement).type).toBe('password')
+  expect(screen.queryByLabelText(/folder/i)).toBeNull()
+  expect(screen.queryByLabelText(/connect this drive now/i)).toBeNull()
 
   fireEvent.change(screen.getByLabelText(/team name/i), { target: { value: 'Test Team' } })
-  fireEvent.change(screen.getByLabelText(/google drive folder/i), {
-    target: { value: folderLink },
-  })
+  fireEvent.change(screen.getByLabelText(/client id/i), { target: { value: clientIdValue } })
+  fireEvent.change(screen.getByLabelText(/client secret/i), { target: { value: clientSecretValue } })
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
+    fireEvent.click(screen.getByRole('button', { name: /create team & connect drive/i }))
   })
 
   const create = apiMock.mock.calls.find(([path, options]) =>
     path === '/api/teams' && options?.method === 'POST',
   )
-  expect(JSON.parse(String(create?.[1]?.body))).toEqual(expect.objectContaining({
+  expect(JSON.parse(String(create?.[1]?.body))).toEqual({
     name: 'Test Team',
-    drive_folder_id: folderLink,
-  }))
+    preset: 'Club',
+    colour: '#E4572E',
+    drive_client_id: clientIdValue,
+    drive_client_secret: clientSecretValue,
+  })
+  expect(String(create?.[1]?.body)).not.toContain('drive_folder_id')
   await waitFor(() => expect(assignMock).toHaveBeenCalledWith(authorizeUrl))
-  expect(apiMock).toHaveBeenCalledWith('/api/teams/t1/drive/connect', expect.objectContaining({ method: 'POST' }))
-  expect(document.body.innerHTML).not.toContain('FOLDER_SECRET_123')
-  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
-  expect(document.body.innerHTML).not.toContain('accounts.example.test')
+  expect(apiMock).toHaveBeenCalledWith('/api/drive/connect', {
+    method: 'POST',
+    body: JSON.stringify({ team_id: 't1' }),
+  })
+  expect(screen.queryByLabelText(/client secret/i)).toBeNull()
+  expect(document.body.innerHTML).not.toContain(clientSecretValue)
+  expect(document.body.innerHTML).not.toContain(clientIdValue)
+  expect(document.body.innerHTML).not.toContain(authorizeUrl)
 })
 
-test('create team can skip Drive connect when the box is unchecked', async () => {
+test('create team uses the authorize_url from creation without a second connect call', async () => {
   apiMock.mockImplementation((path: string, options?: RequestInit) =>
-    path === '/api/teams' && options?.method === 'POST'
-      ? Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234' })
-      : Promise.resolve([]),
+    path === '/api/drive/oauth/defaults'
+      ? Promise.resolve({ redirect_uri: callbackUri })
+      : path === '/api/teams' && options?.method === 'POST'
+        ? Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234', authorize_url: authorizeUrl })
+        : Promise.resolve([]),
   )
   render(<MemoryRouter initialEntries={['/create-team']}><CreateTeam /></MemoryRouter>)
-  fireEvent.click(screen.getByLabelText('Connect this Drive now'))
   fireEvent.change(screen.getByLabelText(/team name/i), { target: { value: 'Test Team' } })
+  fireEvent.change(screen.getByLabelText(/client id/i), { target: { value: clientIdValue } })
+  fireEvent.change(screen.getByLabelText(/client secret/i), { target: { value: clientSecretValue } })
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
+    fireEvent.click(screen.getByRole('button', { name: /create team & connect drive/i }))
   })
-  expect(await screen.findByText('ABC-1234')).toBeTruthy()
-  expect(apiMock.mock.calls.some(([path]) => String(path).includes('drive/connect'))).toBe(false)
-  expect(assignMock).not.toHaveBeenCalled()
+  await waitFor(() => expect(assignMock).toHaveBeenCalledWith(authorizeUrl))
+  expect(apiMock.mock.calls.some(([path]) => path === '/api/drive/connect')).toBe(false)
+  expect(document.body.innerHTML).not.toContain(clientSecretValue)
 })
 
-test('Drive callback notices never echo ids or OAuth reasons', async () => {
+test('connected return links a folder with the exact body and reloads only coarse status', async () => {
+  apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    if (path === '/api/drive/status') {
+      return Promise.resolve({ connected: true, status: 'ok', hidden: 'hidden-value' })
+    }
+    if (path === '/api/drive/oauth/defaults') return Promise.resolve({ redirect_uri: callbackUri })
+    if (path === `/api/teams/t1/drive/folder` && options?.method === 'POST') {
+      return Promise.resolve({ connected: true, status: 'ok' })
+    }
+    return Promise.resolve([])
+  })
   render(<MemoryRouter initialEntries={['/create-team?drive=connected']}><CreateTeam /></MemoryRouter>)
-  expect(await screen.findByText(/google drive is connected/i)).toBeTruthy()
-  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
+  const folderInput = await screen.findByLabelText(/team drive folder link/i)
+  expect(screen.getByText(/google drive is connected/i)).toBeTruthy()
 
-  cleanup()
-  render(
-    <MemoryRouter initialEntries={['/create-team?drive=error&reason=TOP_SECRET_999']}>
-      <CreateTeam />
-    </MemoryRouter>,
+  fireEvent.change(folderInput, { target: { value: folderLinkValue } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /link folder/i }))
+  })
+
+  expect(apiMock).toHaveBeenCalledWith('/api/teams/t1/drive/folder', {
+    method: 'POST',
+    body: JSON.stringify({ drive_folder_url: folderLinkValue }),
+  })
+  expect(apiMock.mock.calls.filter(([path]) => path === '/api/drive/status').length).toBeGreaterThanOrEqual(2)
+  expect(screen.getByText(/drive connection confirmed/i)).toBeTruthy()
+  expect(screen.getByText(/drive folder linked/i)).toBeTruthy()
+  expect(document.body.innerHTML).not.toContain(folderLinkValue)
+  expect(document.body.innerHTML).not.toContain('hidden-value')
+  expect(document.body.innerHTML).not.toContain('drive.google.com')
+  expect(document.body.innerHTML).not.toContain('folder_id')
+})
+
+test('Drive error returns never echo the OAuth reason', async () => {
+  apiMock.mockImplementation((path: string) =>
+    path === '/api/drive/oauth/defaults'
+      ? Promise.resolve({ redirect_uri: callbackUri })
+      : Promise.resolve([]),
   )
+  render(<MemoryRouter initialEntries={['/create-team?drive=error&reason=hidden-value']}><CreateTeam /></MemoryRouter>)
   expect(await screen.findByText(/google drive could not be connected/i)).toBeTruthy()
-  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
+  expect(document.body.innerHTML).not.toContain('hidden-value')
   expect(document.body.innerHTML).not.toContain('reason=')
 })
