@@ -5,8 +5,8 @@ Both the bare deployment variables (``SUPABASE_URL``,
 accepted. Secrets are read from the process environment only: nothing here is
 written to disk, logged or exposed to the browser.
 
-Outside the explicit offline-test flag, missing Supabase credentials are a hard
-startup error. There is no silent SQLite fallback and no demo credential.
+Missing Supabase credentials are a hard startup error. There is no SQLite
+fallback and no demo credential.
 """
 
 from pydantic import AliasChoices, Field, model_validator
@@ -21,16 +21,8 @@ def _env(*names: str) -> AliasChoices:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="QB_", populate_by_name=True)
 
-    # Offline/test-only escape hatch. Never set in production deployments.
-    demo_mode: bool = Field(
-        default=False, validation_alias=_env("QB_DEMO_MODE", "DEMO_MODE")
-    )
-    demo_db_path: str = Field(
-        default="data/questboard.db",
-        validation_alias=_env("QB_DEMO_DB_PATH", "DEMO_DB_PATH"),
-    )
-
-    # Supabase service-role credentials: server-side only.
+    # Supabase service-role credentials: server-side only. Missing values are a
+    # hard startup error; there is no offline or file-backed fallback.
     supabase_url: str | None = Field(
         default=None, validation_alias=_env("SUPABASE_URL", "QB_SUPABASE_URL")
     )
@@ -69,21 +61,20 @@ class Settings(BaseSettings):
         return self.supabase_service_key
 
     @model_validator(mode="after")
-    def require_supabase_outside_demo(self) -> "Settings":
-        if not self.demo_mode:
-            required = {
-                "supabase_url": ("SUPABASE_URL", "QB_SUPABASE_URL"),
-                "supabase_service_key": (
-                    "SUPABASE_SERVICE_ROLE_KEY",
-                    "QB_SUPABASE_SERVICE_KEY",
-                ),
-                "jwt_secret": ("JWT_SECRET", "QB_JWT_SECRET"),
-            }
-            missing = [
-                "/".join(required[name]) for name in required if not getattr(self, name)
-            ]
-            if missing:
-                raise ValueError(f"Production startup requires {', '.join(missing)}")
+    def require_production_credentials(self) -> "Settings":
+        required = {
+            "supabase_url": ("SUPABASE_URL", "QB_SUPABASE_URL"),
+            "supabase_service_key": (
+                "SUPABASE_SERVICE_ROLE_KEY",
+                "QB_SUPABASE_SERVICE_KEY",
+            ),
+            "jwt_secret": ("JWT_SECRET", "QB_JWT_SECRET"),
+        }
+        missing = [
+            "/".join(required[name]) for name in required if not getattr(self, name)
+        ]
+        if missing:
+            raise ValueError(f"Production startup requires {', '.join(missing)}")
         return self
 
 

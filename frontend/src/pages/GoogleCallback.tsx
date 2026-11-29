@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { setDemoToken } from '../lib/demo'
-import { setDemoUserId } from '../lib/session'
+import { setAccessToken, setUserId } from '../lib/session'
 import { consumeGoogleNonce } from '../lib/google'
 import { withBase } from '../lib/basePath'
 import { ROUTES } from '../lib/tokens'
@@ -31,8 +30,8 @@ export default function GoogleCallback() {
         const result = (await response.json()) as { access_token?: string; user_id?: string }
         if (!result.access_token) throw new Error('Google sign-in failed: no access token')
 
-        setDemoToken(result.access_token)
-        if (result.user_id) setDemoUserId(result.user_id)
+        setAccessToken(result.access_token)
+        if (result.user_id) setUserId(result.user_id)
         if (active) navigate(ROUTES.dashboard, { replace: true })
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Google sign-in failed')

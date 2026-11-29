@@ -196,8 +196,3 @@ def test_phase2_migration_declares_all_eight_tables_and_ledger_uniqueness():
     assert "create or replace view public.public_leaderboard" in sql
     assert "create or replace view public.public_certificates" in sql
 
-
-def test_demo_store_declares_all_phase2_tables():
-    from app.demo_store import TABLES
-
-    assert set(PHASE2_TABLES) <= set(TABLES)

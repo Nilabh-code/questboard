@@ -15,7 +15,7 @@ class GoogleTokenRequest(BaseModel):
 
 
 def create_app(
-    override_settings: Settings | None = None,
+    override_settings: Settings | Any | None = None,
     override_client: Client | Any | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Questboard")

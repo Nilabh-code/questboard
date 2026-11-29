@@ -1,12 +1,15 @@
-/** The active demo team, shared by the layout and the create/admin flows. */
+/** The active team, shared by the layout and the create/admin flows. */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
 import type { MemberOut, MyTeamOut, RoleOut } from '../api/types'
-import { AUTH_CHANGED_EVENT, getDemoToken, isDemoMode } from '../lib/demo'
-import { getDemoUserId } from '../lib/session'
+import {
+  AUTH_CHANGED_EVENT,
+  getAccessToken,
+  getUserId,
+} from '../lib/session'
 
-const TEAM_KEY = 'questboard.demo.team'
+const TEAM_KEY = 'questboard.team'
 
 function readTeam(): MyTeamOut | null {
   try {
@@ -54,8 +57,8 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refresh = useCallback(async () => {
-    // Read the token at call time: login writes it after this provider mounts.
-    if (isDemoMode() && !getDemoToken()) return
+    // Read the token at call time: Google login writes it after mount.
+    if (!getAccessToken()) return
     try {
       const mine = await api<MyTeamOut[]>('/api/teams/mine')
       setTeam(mine[0] ?? null)
@@ -73,7 +76,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // token write needs to trigger a team reload (and sign-out needs a clear).
   useEffect(() => {
     const onAuthChanged = () => {
-      if (isDemoMode() && getDemoToken()) void refresh()
+      if (getAccessToken()) void refresh()
       else setTeam(null)
     }
     window.addEventListener(AUTH_CHANGED_EVENT, onAuthChanged)
@@ -105,7 +108,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       if (!active) return
       setRoles(roleList)
       setCanManage(manager)
-      const own = memberList.find((member) => member.user_id === getDemoUserId())
+      const own = memberList.find((member) => member.user_id === getUserId())
       const role = roleList.find((item) => item.role_id === own?.role_id)
         ?? (manager ? roleList.find((item) => item.is_owner) : undefined)
       setMyRole({

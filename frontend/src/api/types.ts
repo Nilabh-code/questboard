@@ -171,6 +171,8 @@ export type ShowcaseEntry = {
   recipients?: Array<string | GroupMemberOut>
   links?: string[]
   attachments?: AttachmentOut[]
+  /** The exact /api/showcase shape also includes the approved group's versions. */
+  versions?: VersionOut[]
   approved_at?: string
   submitted_at?: string
 }

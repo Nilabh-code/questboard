@@ -10,7 +10,6 @@ export const colours = {
 
 export const ROUTES = {
   login: '/',
-  callback: '/auth/callback',
   dashboard: '/dashboard',
   createTeam: '/create-team',
   joinTeam: '/join-team',

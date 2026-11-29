@@ -1,5 +1,4 @@
-import { supabase } from '../lib/supabase'
-import { getDemoToken, isDemoMode } from '../lib/demo'
+import { getAccessToken } from '../lib/session'
 import { withBase } from '../lib/basePath'
 
 export class ApiError extends Error {
@@ -15,16 +14,9 @@ export class ApiError extends Error {
 
 const baseUrl = String(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
-/** Call the FastAPI service with the Supabase access token attached. */
+/** Call the FastAPI service with the backend-issued app token attached. */
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  // Demo mode has no Supabase session; the API-issued token is in storage.
-  let token: string | undefined
-  if (isDemoMode()) {
-    token = getDemoToken() ?? undefined
-  } else {
-    const { data } = await supabase.auth.getSession()
-    token = data.session?.access_token
-  }
+  const token = getAccessToken() ?? undefined
 
   const headers = new Headers(options.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)

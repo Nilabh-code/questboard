@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Admin from './pages/Admin'
-import AuthCallback from './pages/AuthCallback'
+
 import CreateTeam from './pages/CreateTeam'
 import Dashboard from './pages/Dashboard'
 import GigDetail from './pages/GigDetail'
@@ -14,15 +14,12 @@ import Login from './pages/Login'
 import Showcase from './pages/Showcase'
 import { AuthProvider, useAuth } from './state/AuthContext'
 import { TeamProvider } from './state/TeamContext'
-import { getDemoToken, isDemoMode } from './lib/demo'
+
 import { ROUTES } from './lib/tokens'
 import { getBasePath } from './lib/basePath'
 
 function RequireSession({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
-  if (isDemoMode()) {
-    return getDemoToken() ? <>{children}</> : <Navigate to={ROUTES.login} replace />
-  }
   if (loading) return <main className="bg-paper p-12 text-ink">Checking your session…</main>
   return session ? <>{children}</> : <Navigate to={ROUTES.login} replace />
 }
@@ -38,7 +35,7 @@ export default function App() {
         <BrowserRouter basename={getBasePath() || undefined} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <Routes>
             <Route path={ROUTES.login} element={<Login />} />
-            <Route path={ROUTES.callback} element={<AuthCallback />} />
+
             <Route path="/auth/google" element={<GoogleCallback />} />
             <Route path={ROUTES.dashboard} element={withLayout(<Dashboard />)} />
             <Route path={ROUTES.createTeam} element={withLayout(<CreateTeam />)} />

@@ -26,7 +26,7 @@ const gig = {
   id: 'g1',
   team_id: 't1',
   title: 'Build the site',
-  brief: 'Ship a working demo.',
+  brief: 'Ship a working example.',
   category_id: 'tech',
   deadline: '2027-03-01T00:00:00Z',
   points: 100,
@@ -41,7 +41,7 @@ const version = {
   gig_id: 'g1',
   version: 1,
   note: 'First prototype',
-  links: ['https://example.org/demo'],
+  links: ['https://example.org/example'],
 }
 const comment = {
   id: 'c1',
@@ -99,6 +99,20 @@ beforeEach(() => {
           contributors: ['u1'],
           approved_at: '2027-02-01T00:00:00Z',
           links: ['https://example.org/poster'],
+          versions: [
+            {
+              id: 'v9',
+              links: ['/api/attachments/poster-art'],
+              attachments: [
+                {
+                  token: 'poster-art',
+                  name: 'poster.png',
+                  mime_type: 'image/png',
+                  url: '/api/attachments/poster-art',
+                },
+              ],
+            },
+          ],
         },
       ])
     }
@@ -185,6 +199,12 @@ test('showcase renders approved cards without drive copy', async () => {
   expect(screen.queryByText('Graphic Design')).toBeNull()
   expect(screen.getByText('design')).toBeTruthy()
   expect(screen.queryByText(/drive/i)).toBeNull()
+  const image = document.querySelector('img[src="/api/attachments/poster-art"]')
+  expect(image).toBeTruthy()
+  expect(document.body.innerHTML).not.toContain('drive.google.com')
+  expect(screen.getByRole('link', { name: /view work/i }).getAttribute('href')).toBe(
+    'https://example.org/poster',
+  )
 })
 
 test('showcase opens a printable certificate for a recipient', async () => {

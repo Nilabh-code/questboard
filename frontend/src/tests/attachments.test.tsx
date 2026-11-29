@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import GigDetail from '../pages/GigDetail'
 import { AttachmentGallery } from '../components/AttachmentPicker'
-import { getDemoToken } from '../lib/demo'
+import { getAccessToken } from '../lib/session'
 
 const { apiMock, fetchMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
@@ -17,7 +17,7 @@ const gig = {
   id: 'g1',
   team_id: 't1',
   title: 'Build the site',
-  brief: 'Ship a working demo.',
+  brief: 'Ship a working example.',
   category_id: 'cat-art',
   deadline: '2027-03-01T00:00:00Z',
   points: 100,
@@ -53,8 +53,7 @@ beforeEach(() => {
   fetchMock.mockReset()
   categoryName = 'Art & Craft'
   versions = []
-  vi.stubEnv('VITE_DEMO_MODE', 'true')
-  window.localStorage.setItem('questboard.demo.access_token', 'demo-token')
+  window.localStorage.setItem('questboard.access_token', 'app-token')
   vi.stubGlobal('fetch', fetchMock)
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (path === '/api/gigs/g1') return Promise.resolve(gig)
@@ -148,7 +147,7 @@ test('uploaded file becomes an opaque token attached to the version submission',
   expect(form.get('team_id')).toBe('t1')
   expect((form.get('file') as File).name).toBe('poster.png')
   const headers = sent.headers as Headers
-  expect(headers.get('Authorization')).toBe('Bearer demo-token')
+  expect(headers.get('Authorization')).toBe('Bearer app-token')
 
   fireEvent.change(screen.getByLabelText('Change note'), { target: { value: 'New poster' } })
   await act(async () => {
@@ -174,7 +173,7 @@ test('version links typed into the link and GitHub fields are submitted', async 
     target: { value: 'https://github.com/example/repo' },
   })
   fireEvent.change(screen.getByLabelText(/add a link/i), {
-    target: { value: 'https://example.org/demo' },
+    target: { value: 'https://example.org/example' },
   })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: /add version/i }))
@@ -184,7 +183,7 @@ test('version links typed into the link and GitHub fields are submitted', async 
   )
   const payload = JSON.parse(String(post?.[1]?.body))
   expect(payload.links).toContain('https://github.com/example/repo')
-  expect(payload.links).toContain('https://example.org/demo')
+  expect(payload.links).toContain('https://example.org/example')
 })
 
 test('media renders from opaque URLs only, including a leaked Drive url in the response', async () => {
@@ -192,10 +191,10 @@ test('media renders from opaque URLs only, including a leaked Drive url in the r
     id: 'v1',
     version: 1,
     note: 'Media version',
-    links: ['/api/attachments/img1', '/api/attachments/vid1', 'https://example.org/demo'],
+    links: ['/api/attachments/img1', '/api/attachments/vid1', 'https://example.org/example'],
     attachments: [
       { token: 'img1', name: 'poster.png', mime_type: 'image/png', url: '/api/attachments/img1' },
-      { token: 'vid1', name: 'demo.mp4', mime_type: 'video/mp4', url: '/api/attachments/vid1' },
+      { token: 'vid1', name: 'walkthrough.mp4', mime_type: 'video/mp4', url: '/api/attachments/vid1' },
     ],
   }]
   const { container } = await loaded()
@@ -205,7 +204,7 @@ test('media renders from opaque URLs only, including a leaked Drive url in the r
   expect(image.getAttribute('alt')).toBe('poster.png')
   expect(video).toBeTruthy()
   expect(screen.getByText('Media version')).toBeTruthy()
-  expect(screen.getByRole('link', { name: /open version link/i }).getAttribute('href')).toBe('https://example.org/demo')
+  expect(screen.getByRole('link', { name: /open version link/i }).getAttribute('href')).toBe('https://example.org/example')
   expect(container.innerHTML).not.toContain('drive.google.com')
 
   // A hostile response URL is discarded: the token still produces a platform path.
@@ -239,5 +238,6 @@ test('showcase gallery reuses the same opaque media renderer', () => {
   expect((container.querySelector('img') as HTMLImageElement).getAttribute('src')).toBe('/api/attachments/p1')
   expect(container.innerHTML).not.toContain('drive.google.com')
   expect(screen.getByRole('link', { name: /view work/i }).getAttribute('href')).toBe('https://example.org/work')
-  expect(getDemoToken()).toBe('demo-token')
+  expect(getAccessToken()).toBe('app-token')
+  expect(window.localStorage.getItem('questboard.demo.access_token')).toBeNull()
 })
