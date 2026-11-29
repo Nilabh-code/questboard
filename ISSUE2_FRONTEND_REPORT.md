@@ -79,7 +79,7 @@ Report: `ISSUE2_FRONTEND_REPORT.md`.
 
 ## Fix — Task 2 re-review round 1
 
-Commit SHA: __FIX_SHA__
+Commit SHA: c44b2efc2720e39a774ee5d59123a4f0204af4f2
 Base HEAD before the fix: `b965f20a9825d842209687dba4138e267c0bc9f9` on `issue2/frontend`. The SHA above is recorded by a docs-only follow-up commit because a commit cannot contain its own hash; the code fix itself is in the commit that added this section.
 
 Controller rulings applied:
