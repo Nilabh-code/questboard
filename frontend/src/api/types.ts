@@ -71,3 +71,99 @@ export type RoleIn = {
   powers: string[]
   category_ids: string[]
 }
+
+/** Phase 2: gigs, groups, versions, reviews, public scores and certificates. */
+export type GigIn = {
+  title: string
+  brief: string
+  category_id: string
+  deadline: string
+  points?: number
+  max_groups?: number
+  open_gig?: boolean
+}
+
+export type VersionIn = { note: string; links?: string[] }
+export type CommentIn = { body: string }
+export type ReviewIn = { comment: string }
+
+export type VersionOut = {
+  version_id?: string
+  number?: number
+  version?: number
+  note: string
+  links?: string[]
+  created_at?: string
+  author_id?: string
+}
+
+export type GroupMemberOut = {
+  user_id: string
+  name?: string | null
+}
+
+export type GroupOut = {
+  group_id: string
+  gig_id?: string
+  status?: string
+  members?: Array<string | GroupMemberOut>
+  versions?: VersionOut[]
+  created_at?: string
+}
+
+export type CommentOut = {
+  comment_id?: string
+  body: string
+  user_id?: string
+  author_id?: string
+  author_name?: string | null
+  created_at?: string
+}
+
+export type GigOut = {
+  gig_id: string
+  team_id?: string
+  title: string
+  brief: string
+  category_id?: string
+  category_name?: string | null
+  deadline: string
+  points?: number
+  status: string
+  max_groups?: number
+  open_gig?: boolean
+  groups?: GroupOut[]
+  versions?: VersionOut[]
+  created_at?: string
+}
+
+/** Public aggregates only: no private gig detail crosses the team boundary. */
+export type LeaderboardRow = {
+  rank: number
+  user_id: string
+  name: string
+  points: number
+}
+
+export type ShowcaseEntry = {
+  gig_id?: string
+  title: string
+  brief?: string
+  category_id?: string
+  category_name?: string | null
+  contributors?: Array<string | GroupMemberOut>
+  recipients?: Array<string | GroupMemberOut>
+  links?: string[]
+  approved_at?: string
+  submitted_at?: string
+}
+
+export type CertificateOut = {
+  user_id?: string
+  name: string
+  points: number
+  rank: number
+  issued_at: string
+  team_name?: string
+  signed_by?: string | null
+}
