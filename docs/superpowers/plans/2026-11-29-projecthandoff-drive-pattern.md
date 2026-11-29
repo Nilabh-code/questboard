@@ -49,9 +49,9 @@ Owns only `frontend/src/**`.
 Required behavior:
 1. `TeamCreate` request type requires `drive_client_id` and `drive_client_secret`; removes `drive_folder_id` from create payload.
 2. Create form fields: Team name, Google OAuth client ID, Google OAuth client secret (`type=password`), plus the exact callback URI fetched from `/api/drive/oauth/defaults` with copy button and short setup help.
-3. On submit, POST create with the exact keys above; if `authorize_url` is returned use it, otherwise POST `/api/drive/connect` with the new team id and redirect. Never expose secret after input.
+3. On submit, POST create with the exact keys above; if `authorize_url` is returned use it, otherwise POST `/api/teams/{id}/drive/connect` with no body and redirect. Never expose secret after input.
 4. `?drive=connected` success view: show success and a folder-link input that POSTs to `/api/teams/{id}/drive/folder`; then reload `/api/drive/status` coarse status. `?drive=error` shows reconnect instructions.
-5. Admin Drive panel shows only connected/reconnect status and a "Reconnect Drive" action; no Drive URL, folder name, file ID, or share dialog.
+5. Admin Drive panel shows only connected/reconnect status and a "Reconnect Drive" action posting to `/api/teams/{id}/drive/connect` with no body; no Drive URL, folder name, file ID, or share dialog.
 6. Update tests to assert exact POST body keys, password input, no secret in rendered DOM after submit, and opaque status shape.
 
 ## Verification
