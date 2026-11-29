@@ -18,6 +18,7 @@ export const ROUTES = {
   gigDetail: '/gigs/:gigId',
   leaderboard: '/leaderboard',
   showcase: '/showcase',
+  guide: '/guide',
 } as const
 
 /** Deep link to one gig; ids are encoded once, here. */

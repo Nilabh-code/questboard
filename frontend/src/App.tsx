@@ -6,6 +6,7 @@ import CreateTeam from './pages/CreateTeam'
 import Dashboard from './pages/Dashboard'
 import GigDetail from './pages/GigDetail'
 import Gigs from './pages/Gigs'
+import Guide from './pages/Guide'
 import JoinTeam from './pages/JoinTeam'
 import GoogleCallback from './pages/GoogleCallback'
 import Layout from './pages/Layout'
@@ -43,6 +44,7 @@ export default function App() {
             <Route path={ROUTES.admin} element={withLayout(<Admin />)} />
             <Route path={ROUTES.gigs} element={withLayout(<Gigs />)} />
             <Route path={ROUTES.gigDetail} element={withLayout(<GigDetail />)} />
+            <Route path={ROUTES.guide} element={withLayout(<Guide />)} />
             <Route path={ROUTES.leaderboard} element={withLayout(<Leaderboard />)} />
             <Route path={ROUTES.showcase} element={withLayout(<Showcase />)} />
             <Route path="*" element={<Navigate to={ROUTES.dashboard} replace />} />

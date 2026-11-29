@@ -1,0 +1,334 @@
+/** Role-aware UI, guide gating and per-team Drive creation fields. */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, expect, test, vi } from 'vitest'
+import Admin from '../pages/Admin'
+import CreateTeam from '../pages/CreateTeam'
+import GigDetail from '../pages/GigDetail'
+import Gigs from '../pages/Gigs'
+import Guide from '../pages/Guide'
+import Dashboard from '../pages/Dashboard'
+import Layout from '../pages/Layout'
+import { clearUserId, setUserId } from '../lib/session'
+
+const { apiMock, context, assignMock } = vi.hoisted(() => ({
+  apiMock: vi.fn(),
+  context: {
+    current: {
+      team: { team_id: 't1', name: 'Test Team', code: 'ABC-1234', colour: '#101415' },
+      canManageMembers: false,
+      canManage: false,
+      canPostGig: false,
+      canReview: false,
+      canPublishGuide: false,
+    },
+  },
+  assignMock: vi.fn(),
+}))
+
+vi.mock('../api/client', () => ({ api: apiMock }))
+vi.mock('../lib/navigation', () => ({ navigateToExternal: assignMock }))
+vi.mock('../state/TeamContext', () => ({
+  useTeam: () => ({
+    roles: [],
+    isAdmin: false,
+    isOwner: false,
+    myRole: { name: 'Member', colour: '#101415' },
+    setTeam: vi.fn(),
+    refresh: vi.fn(),
+    ...context.current,
+  }),
+}))
+
+const gig = {
+  id: 'g1',
+  team_id: 't1',
+  title: 'Build the site',
+  brief: 'Ship a working example.',
+  category_id: 'tech',
+  deadline: '2027-03-01T00:00:00Z',
+  points: 100,
+  status: 'submitted',
+  max_groups: 1,
+  open_gig: false,
+}
+
+const group = {
+  id: 'grp1',
+  gig_id: 'g1',
+  team_id: 't1',
+  name: 'Group 1',
+  lead_id: 'u1',
+  status: 'submitted',
+  submitted_at: '2027-02-25T00:00:00Z',
+  approved_at: null,
+}
+
+function volunteer() {
+  context.current = {
+    team: { team_id: 't1', name: 'Test Team', code: 'ABC-1234', colour: '#101415' },
+    canManageMembers: false,
+    canManage: false,
+    canPostGig: false,
+    canReview: false,
+    canPublishGuide: false,
+  }
+}
+
+function manager() {
+  volunteer()
+  context.current = { ...context.current, canManageMembers: true, canManage: true }
+}
+
+beforeEach(() => {
+  apiMock.mockReset()
+  apiMock.mockImplementation(() => Promise.resolve([]))
+  volunteer()
+  clearUserId()
+  assignMock.mockReset()
+})
+
+test('navigation always shows the five volunteer links and hides manager links', () => {
+  render(<MemoryRouter><Layout><p>page</p></Layout></MemoryRouter>)
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+  for (const label of ['Overview', 'Gigs', 'Guide', 'Leaderboard', 'Showcase']) {
+    expect(within(nav).getByRole('link', { name: label })).toBeTruthy()
+  }
+  for (const label of ['Create a team', 'Join with code', 'Team admin']) {
+    expect(within(nav).queryByRole('link', { name: label })).toBeNull()
+  }
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+})
+
+test('navigation adds creation and admin links only for managers', () => {
+  manager()
+  render(<MemoryRouter><Layout><p>page</p></Layout></MemoryRouter>)
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+  for (const label of ['Create a team', 'Join with code', 'Team admin']) {
+    expect(within(nav).getByRole('link', { name: label })).toBeTruthy()
+  }
+  expect(screen.getByText('ABC-1234')).toBeTruthy()
+})
+
+test('dashboard gives volunteers task, deadline and guide cards', () => {
+  render(<MemoryRouter><Dashboard /></MemoryRouter>)
+  expect(screen.getByText('Your tasks')).toBeTruthy()
+  expect(screen.getByText('Due this week')).toBeTruthy()
+  const guide = screen.getByText('Open the volunteer guide').closest('a')
+  expect(guide?.getAttribute('href')).toBe('/guide')
+  expect(screen.queryByText('Needs your reply')).toBeNull()
+  expect(screen.queryByText('Create a team')).toBeNull()
+})
+
+test('dashboard adds Needs your reply for reviewers', () => {
+  context.current.canReview = true
+  render(<MemoryRouter><Dashboard /></MemoryRouter>)
+  expect(screen.getByText('Needs your reply').closest('a')?.getAttribute('href'))
+    .toBe('/gigs?view=needs-reply')
+})
+
+test('gigs hide the post form and default to My work for non-managers', async () => {
+  setUserId('u1')
+  apiMock.mockImplementation((path: string) => {
+    if (String(path).startsWith('/api/gigs?')) return Promise.resolve([gig])
+    if (String(path).endsWith('/groups')) return Promise.resolve([group])
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Gigs /></MemoryRouter>)
+  expect(screen.getByRole('button', { name: 'My work' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.queryByRole('button', { name: 'Needs your reply' })).toBeNull()
+  expect(screen.queryByText('Post a gig')).toBeNull()
+  expect(screen.queryByLabelText('Title')).toBeNull()
+  expect(await screen.findByText('Build the site')).toBeTruthy()
+  expect(apiMock.mock.calls.some(([path]) => path === '/api/gigs/g1/groups')).toBe(true)
+  expect(document.body.innerHTML).not.toContain('drive.google.com')
+})
+
+test('reviewers get a Needs your reply filter and can switch to the open board', async () => {
+  context.current.canReview = true
+  apiMock.mockImplementation((path: string) => {
+    if (String(path).startsWith('/api/gigs?')) return Promise.resolve([gig])
+    if (String(path).endsWith('/groups')) return Promise.resolve([group])
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Gigs /></MemoryRouter>)
+  const reply = screen.getByRole('button', { name: 'Needs your reply' })
+  fireEvent.click(reply)
+  expect(reply.getAttribute('aria-pressed')).toBe('true')
+  expect(await screen.findByText('Build the site')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Open board' }))
+  expect(screen.getByRole('heading', { name: 'Open board' })).toBeTruthy()
+})
+
+test('gig detail hides approval for non-reviewers but keeps version and comment controls', async () => {
+  apiMock.mockImplementation((path: string) => {
+    if (path === '/api/gigs/g1') return Promise.resolve(gig)
+    if (path === '/api/gigs/g1/groups') return Promise.resolve([group])
+    if (path.endsWith('/versions') || path.endsWith('/comments')) return Promise.resolve([])
+    return Promise.resolve([])
+  })
+  render(
+    <MemoryRouter initialEntries={['/gigs/g1']}>
+      <Routes><Route path="/gigs/:gigId" element={<GigDetail />} /></Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('Build the site')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull()
+  expect(screen.getByLabelText('Change note')).toBeTruthy()
+  expect(screen.getByLabelText('Add a comment')).toBeTruthy()
+
+  context.current.canReview = true
+  cleanup()
+  render(
+    <MemoryRouter initialEntries={['/gigs/g1']}>
+      <Routes><Route path="/gigs/:gigId" element={<GigDetail />} /></Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Request changes' })).toBeTruthy()
+})
+
+test('admin redirects non-managers without reading or rendering members', async () => {
+  apiMock.mockImplementation((path: string) => {
+    if (path.endsWith('/members')) return Promise.resolve([{
+      user_id: 'u2', email: 'private@example.test', name: 'Private Person', status: 'pending', role_id: null,
+    }])
+    return Promise.resolve([])
+  })
+  render(
+    <MemoryRouter initialEntries={['/admin']}>
+      <Routes>
+        <Route path="/admin" element={<Admin />} />
+        <Route path="/dashboard" element={<p>Overview landing</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('Overview landing')).toBeTruthy()
+  expect(screen.queryByText('Pending')).toBeNull()
+  expect(document.body.innerHTML).not.toContain('private@example.test')
+  expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/members'))).toBe(false)
+})
+
+test('guide exposes only the opaque proxy path and hides publish from volunteers', async () => {
+  apiMock.mockImplementation((path: string) => {
+    if (path === '/api/guide/status') return Promise.resolve({ published: true, can_publish: false })
+    if (path === '/api/guide') return Promise.resolve({
+      token: 'guide-token',
+      name: 'volunteer.pdf',
+      mime_type: 'application/pdf',
+      url: '/api/attachments/guide-token',
+    })
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Guide /></MemoryRouter>)
+  const link = await screen.findByRole('link', { name: /open the volunteer guide/i })
+  expect(link.getAttribute('href')).toBe('/api/attachments/guide-token')
+  expect(screen.queryByRole('button', { name: /publish guide/i })).toBeNull()
+  expect(screen.queryByLabelText('Guide file')).toBeNull()
+  expect(document.body.innerHTML).not.toContain('drive.google.com')
+  expect(document.body.innerHTML).not.toContain('folder_id')
+})
+
+test('managers can publish a guide file as multipart form data', async () => {
+  context.current.canPublishGuide = true
+  apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    if (path === '/api/guide/status') return Promise.resolve({ published: true, can_publish: true })
+    if (path === '/api/guide/publish' && options?.method === 'POST') {
+      return Promise.resolve({
+        token: 'new-guide', name: 'new.pdf', mime_type: 'application/pdf', url: '/api/attachments/new-guide',
+      })
+    }
+    if (path === '/api/guide') return Promise.resolve({
+      token: 'guide-token', name: 'volunteer.pdf', mime_type: 'application/pdf', url: '/api/attachments/guide-token',
+    })
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter><Guide /></MemoryRouter>)
+  expect(await screen.findByRole('button', { name: /publish guide/i })).toBeTruthy()
+  const file = new File(['guide'], 'new.pdf', { type: 'application/pdf' })
+  fireEvent.change(screen.getByLabelText('Guide file'), { target: { files: [file] } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /publish guide/i }))
+  })
+  const publish = apiMock.mock.calls.find(([path, options]) =>
+    path === '/api/guide/publish' && options?.method === 'POST',
+  )
+  expect(publish?.[1]?.body).toBeInstanceOf(FormData)
+  expect((publish?.[1]?.body as FormData).get('file')).toBeTruthy()
+  // The component leaves multipart boundary headers to the browser/client.
+  expect(publish?.[1]?.headers).toBeUndefined()
+})
+
+const folderLink = 'https://drive.google.com/drive/folders/FOLDER_SECRET_123'
+const authorizeUrl = 'https://accounts.example.test/oauth?secret=TOP_SECRET_999'
+
+test('create team posts the folder field and starts Drive connect by default', async () => {
+  apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    if (path === '/api/teams' && options?.method === 'POST') {
+      return Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234' })
+    }
+    if (path === '/api/teams/t1/drive/connect' && options?.method === 'POST') {
+      return Promise.resolve({ authorize_url: authorizeUrl, redirect_uri: 'https://example.test/callback' })
+    }
+    return Promise.resolve([])
+  })
+  render(<MemoryRouter initialEntries={['/create-team']}><CreateTeam /></MemoryRouter>)
+  expect(screen.getByLabelText(/google drive folder/i)).toBeTruthy()
+  const checkbox = screen.getByLabelText('Connect this Drive now') as HTMLInputElement
+  expect(checkbox.checked).toBe(true)
+
+  fireEvent.change(screen.getByLabelText(/team name/i), { target: { value: 'Test Team' } })
+  fireEvent.change(screen.getByLabelText(/google drive folder/i), {
+    target: { value: folderLink },
+  })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
+  })
+
+  const create = apiMock.mock.calls.find(([path, options]) =>
+    path === '/api/teams' && options?.method === 'POST',
+  )
+  expect(JSON.parse(String(create?.[1]?.body))).toEqual(expect.objectContaining({
+    name: 'Test Team',
+    drive_folder_id: folderLink,
+  }))
+  await waitFor(() => expect(assignMock).toHaveBeenCalledWith(authorizeUrl))
+  expect(apiMock).toHaveBeenCalledWith('/api/teams/t1/drive/connect', expect.objectContaining({ method: 'POST' }))
+  expect(document.body.innerHTML).not.toContain('FOLDER_SECRET_123')
+  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
+  expect(document.body.innerHTML).not.toContain('accounts.example.test')
+})
+
+test('create team can skip Drive connect when the box is unchecked', async () => {
+  apiMock.mockImplementation((path: string, options?: RequestInit) =>
+    path === '/api/teams' && options?.method === 'POST'
+      ? Promise.resolve({ team_id: 't1', name: 'Test Team', code: 'ABC-1234' })
+      : Promise.resolve([]),
+  )
+  render(<MemoryRouter initialEntries={['/create-team']}><CreateTeam /></MemoryRouter>)
+  fireEvent.click(screen.getByLabelText('Connect this Drive now'))
+  fireEvent.change(screen.getByLabelText(/team name/i), { target: { value: 'Test Team' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
+  })
+  expect(await screen.findByText('ABC-1234')).toBeTruthy()
+  expect(apiMock.mock.calls.some(([path]) => String(path).includes('drive/connect'))).toBe(false)
+  expect(assignMock).not.toHaveBeenCalled()
+})
+
+test('Drive callback notices never echo ids or OAuth reasons', async () => {
+  render(<MemoryRouter initialEntries={['/create-team?drive=connected']}><CreateTeam /></MemoryRouter>)
+  expect(await screen.findByText(/google drive is connected/i)).toBeTruthy()
+  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
+
+  cleanup()
+  render(
+    <MemoryRouter initialEntries={['/create-team?drive=error&reason=TOP_SECRET_999']}>
+      <CreateTeam />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText(/google drive could not be connected/i)).toBeTruthy()
+  expect(document.body.innerHTML).not.toContain('TOP_SECRET_999')
+  expect(document.body.innerHTML).not.toContain('reason=')
+})

@@ -7,6 +7,7 @@ import type { AttachmentDraft, CategoryOut, CommentOut, GigOut, GroupOut, Versio
 import AttachmentPicker, { AttachmentGallery, emptyAttachmentDraft } from '../components/AttachmentPicker'
 import { Button, Card, Field, Input, Notice, Pill } from '../components/ui'
 import { ROUTES } from '../lib/tokens'
+import { useTeam } from '../state/TeamContext'
 
 function messageOf(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback
@@ -14,6 +15,9 @@ function messageOf(cause: unknown, fallback: string): string {
 
 export default function GigDetail() {
   const { gigId = '' } = useParams()
+  const { canReview, canManage } = useTeam()
+  // Older capability mocks omit canReview; fall back to their manager flag.
+  const showReviewControls = canReview ?? canManage ?? false
   const [gig, setGig] = useState<GigOut | null>(null)
   const [groups, setGroups] = useState<GroupOut[]>([])
   const [versions, setVersions] = useState<VersionOut[]>([])
@@ -327,7 +331,7 @@ export default function GigDetail() {
               )}
             </div>
 
-            <div>
+            {showReviewControls && (
               <Card accent="vermilion" className="h-fit p-6">
                 <h2 className="font-display text-2xl tracking-[-0.03em]">Review</h2>
                 <p className="mt-2 text-xs opacity-60">
@@ -356,7 +360,7 @@ export default function GigDetail() {
                   </Button>
                 </div>
               </Card>
-            </div>
+            )}
           </div>
         </>
       )}

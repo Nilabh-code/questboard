@@ -8,6 +8,8 @@ export type TeamIn = {
   preset: TeamPreset
   colour: string
   logo_url?: string | null
+  /** A Drive folder link or raw id. The server stores only the extracted id. */
+  drive_folder_id?: string | null
 }
 
 export type TeamOut = {
@@ -186,3 +188,24 @@ export type CertificateOut = {
   team_name?: string
   signed_by?: string | null
 }
+
+/** Frozen GET /api/me/permissions — capability flags only, never secrets. */
+export type PermissionsOut = {
+  team_id: string | null
+  status: string
+  powers: string[]
+  category_ids: string[]
+  is_admin: boolean
+  is_owner: boolean
+  can_manage_members: boolean
+  can_manage_roles: boolean
+  can_post_gig: boolean
+  can_review: boolean
+}
+
+/** Frozen GET /api/guide/status. */
+export type GuideStatusOut = { published: boolean; can_publish: boolean }
+
+/** The team's own Drive OAuth hand-off; only authorize_url is ever consumed. */
+export type DriveConnectOut = { authorize_url: string; redirect_uri: string }
+export type DriveDefaultsOut = { redirect_uri: string }
